@@ -108,6 +108,13 @@ public static class HintEchoGuard
     public const int MinimumListedTerms = 4;
 
     /// <summary>
+    /// NEIF-Anpassung: a run copied from the conversation needs this many words. A short answer reuses
+    /// the conversation's words naturally ("Das Over kommt nicht an."); a read-out sentence of the
+    /// assistant is much longer.
+    /// </summary>
+    public const int MinimumConversationRunWords = 6;
+
+    /// <summary>
     /// True when the words of <paramref name="text"/> come almost all from the prompt: either as
     /// runs of at least <see cref="MinimumRunWords"/> words in the order of the term list or the
     /// context, or as a bare list of at least <see cref="MinimumListedTerms"/> terms.
@@ -121,10 +128,14 @@ public static class HintEchoGuard
         var terms = hints.DistinctTerms();
         var termWords = terms.SelectMany(Words).ToList();
         var contextWords = Words(hints.Context);
-        if (termWords.Count == 0 && contextWords.Count == 0) return false;
+        var conversationWords = Words(hints.Conversation);
+        if (termWords.Count == 0 && contextWords.Count == 0 && conversationWords.Count == 0) return false;
 
-        var copied = CopiedWords(words, [termWords, contextWords]);
+        var copied = CopiedWords(words, [termWords, contextWords], MinimumRunWords);
         if (copied >= MinimumRunWords && copied >= words.Count * EchoShare) return true;
+
+        var fromConversation = CopiedWords(words, [conversationWords], MinimumConversationRunWords);
+        if (fromConversation >= MinimumConversationRunWords && fromConversation >= words.Count * EchoShare) return true;
 
         // A list in another order: nearly every word is a term, and there are several terms.
         var termSet = new HashSet<string>(termWords, StringComparer.Ordinal);
@@ -134,9 +145,9 @@ public static class HintEchoGuard
         return listed >= MinimumListedTerms;
     }
 
-    // Counts the transcript's words covered by runs of at least MinimumRunWords words that also
+    // Counts the transcript's words covered by runs of at least minimumRun words that also
     // appear, in the same order, in one of the sources. Greedy, longest run first at each word.
-    private static int CopiedWords(List<string> words, List<string>[] sources)
+    private static int CopiedWords(List<string> words, List<string>[] sources, int minimumRun)
     {
         var covered = 0;
         var index = 0;
@@ -156,7 +167,7 @@ public static class HintEchoGuard
                     longest = Math.Max(longest, length);
                 }
             }
-            if (longest >= MinimumRunWords)
+            if (longest >= minimumRun)
             {
                 covered += longest;
                 index += longest;

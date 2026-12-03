@@ -12,9 +12,10 @@ public interface ICodewordHost
 {
     /// <summary>
     /// Recognizes 16 kHz mono speech; empty when the model heard no text. <paramref name="isDictation"/>
-    /// is true for the final text of a recording, false for the checks of single segments.
+    /// is true for the final text of a recording, false for the checks of single segments. <paramref name="session"/> is
+    /// the session a running recording goes to (null otherwise): its conversation helps the recognition (NEIF-Anpassung).
     /// </summary>
-    string Transcribe(float[] samples, bool isDictation);
+    string Transcribe(float[] samples, bool isDictation, string? session);
 
     /// <summary>The running sessions and the target session activated by hand, read fresh for each codeword.</summary>
     CodewordSessions Sessions();
@@ -600,7 +601,7 @@ public sealed class CodewordPipeline : IDisposable
         {
             // A short segment cut close by the voice activity detector is checked for speech once
             // more before recognition; silence around it lets that check see it as speech too.
-            text = _host.Transcribe(isDictation ? samples : Padded(samples), isDictation);
+            text = _host.Transcribe(isDictation ? samples : Padded(samples), isDictation, _machine.Phase == CodewordPhase.Recording ? _machine.Session : null);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -675,7 +676,7 @@ public sealed class CodewordPipeline : IDisposable
         string? joint;
         try
         {
-            joint = _host.Transcribe(joined.ToArray(), isDictation: true);
+            joint = _host.Transcribe(joined.ToArray(), isDictation: true, send.Session);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

@@ -31,6 +31,14 @@ public class SpeechHintsTests
     }
 
     [Fact]
+    public void TheModelContextAppendsTheConversation()
+    {
+        Assert.Equal("Fester Kontext.", new SpeechHints([], " Fester Kontext. ").ModelContext());
+        Assert.Equal("Fester Kontext.\n\nAktuelles Gespräch (Hintergrund, nicht Teil des Diktats):\nNutzer: Hallo",
+            new SpeechHints([], "Fester Kontext.", Conversation: " Nutzer: Hallo ").ModelContext());
+    }
+
+    [Fact]
     public void TermsWinOverContextWhenSpaceRunsShort()
     {
         var terms = Enumerable.Range(0, 40).Select(i => $"Begriff{i:D2}").ToList();

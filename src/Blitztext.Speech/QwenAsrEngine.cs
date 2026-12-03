@@ -108,7 +108,7 @@ public sealed class QwenAsrEngine : ISpeechEngine, IHintedSpeechEngine
             ? hints.DistinctTerms()
             : [];
         var context = TranscribeCppNative.ModelSupports(_model, TranscribeCppNative.FeatureContextPrompt)
-            ? hints.Context.Trim()
+            ? hints.ModelContext()
             : "";
 
         var status = TranscribeCppNative.Run(_session, samples, language, terms, context, out var text);

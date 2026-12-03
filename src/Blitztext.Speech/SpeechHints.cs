@@ -9,7 +9,12 @@ namespace Blitztext.Speech;
 /// prompt ignore it.
 /// </summary>
 /// <param name="Language">"auto" or a language code such as "de".</param>
-public sealed record SpeechHints(IReadOnlyList<string> Terms, string Context = "", string Language = "auto")
+/// <param name="Conversation">
+/// NEIF-Anpassung: the running conversation of the target session. Only background for the model —
+/// <see cref="HintEchoGuard"/> checks it only for long copied runs: a short answer naturally reuses the
+/// words of the conversation and must not be discarded as an echo, a read-out assistant sentence must.
+/// </param>
+public sealed record SpeechHints(IReadOnlyList<string> Terms, string Context = "", string Language = "auto", string Conversation = "")
 {
     /// <summary>
     /// Whisper reads at most 224 prompt tokens and keeps only the last ones of a longer prompt.
@@ -19,6 +24,15 @@ public sealed record SpeechHints(IReadOnlyList<string> Terms, string Context = "
     public const int MaxPromptCharacters = 600;
 
     public static readonly SpeechHints None = new([]);
+
+    /// <summary>NEIF-Anpassung: the context for a model that reads a free text: the fixed context, then the conversation.</summary>
+    public string ModelContext()
+    {
+        var context = Context.Trim();
+        var conversation = Conversation.Trim();
+        if (conversation.Length == 0) return context;
+        return $"{context}\n\nAktuelles Gespräch (Hintergrund, nicht Teil des Diktats):\n{conversation}".Trim();
+    }
 
     /// <summary>
     /// The initial prompt: the context first, then the terms. Terms win when space runs short:

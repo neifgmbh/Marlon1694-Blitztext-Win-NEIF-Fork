@@ -89,6 +89,22 @@ public class HintEchoGuardTests
     {
         Assert.Equal(["asp", "net", "core", "c", "net", "entwickler", "über"], HintEchoGuard.Words("ASP.NET Core, C#-/.NET-Entwickler; ÜBER"));
     }
+
+    [Fact]
+    public void AShortAnswerFromTheConversationIsNoEcho()
+    {
+        // NEIF-Anpassung: answers reuse the words of the conversation; only terms and the fixed context count.
+        var hints = Hints with { Conversation = "Nutzer: Das Over kommt nicht an. Assistent: Ich prüfe, warum das Over nicht ankommt." };
+        Assert.False(HintEchoGuard.IsEcho("Das Over kommt nicht an.", hints));
+        Assert.True(HintEchoGuard.IsEcho("Diktat an Claude Code, ein KI-Programmierassistent. Firma NEIF GmbH.", hints));
+    }
+
+    [Fact]
+    public void AReadOutSentenceOfTheConversationIsAnEcho()
+    {
+        var hints = Hints with { Conversation = "Assistent: Ich habe im Log etwas gefunden: Seit dem Neustart speichert Blitztext die Aufnahmen nicht mehr." };
+        Assert.True(HintEchoGuard.IsEcho("Seit dem Neustart speichert Blitztext die Aufnahmen nicht mehr.", hints));
+    }
 }
 
 public class SpeechCheckCatalogTests

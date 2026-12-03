@@ -21,7 +21,7 @@ public sealed record CodewordListenerSetup
     public required TimeSpan FollowUpWindow { get; init; }
     public required ClaudeInjectClient Inject { get; init; }
     /// <summary>Recognizes speech with the selected model; empty when no text was heard.</summary>
-    public required Func<float[], bool, string> Transcribe { get; init; }
+    public required Func<float[], bool, string?, string> Transcribe { get; init; }
     /// <summary>True while a dictation with the shortcut records; the listener then pauses.</summary>
     public required Func<bool> IsDictating { get; init; }
 }
@@ -251,7 +251,7 @@ public sealed class CodewordListener : IDisposable, ICodewordHost
 
     // MARK: - ICodewordHost (worker thread)
 
-    public string Transcribe(float[] samples, bool isDictation) => _setup.Transcribe(samples, isDictation);
+    public string Transcribe(float[] samples, bool isDictation, string? session) => _setup.Transcribe(samples, isDictation, session);
 
     public CodewordSessions Sessions() => ClaudeSessionDirectory.Read();
 
@@ -369,7 +369,7 @@ public sealed class CodewordListener : IDisposable, ICodewordHost
     {
         public CodewordListener? Target { get; set; }
         private ICodewordHost T => Target ?? throw new InvalidOperationException("Codeword listener not ready.");
-        public string Transcribe(float[] samples, bool isDictation) => T.Transcribe(samples, isDictation);
+        public string Transcribe(float[] samples, bool isDictation, string? session) => T.Transcribe(samples, isDictation, session);
         public CodewordSessions Sessions() => T.Sessions();
         public string? TriggerBlockedReason() => T.TriggerBlockedReason();
         public void Log(string message) => T.Log(message);

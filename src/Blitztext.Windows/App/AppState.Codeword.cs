@@ -155,18 +155,20 @@ public sealed partial class AppState
             VoiceThreshold = Settings.CodewordVoiceThreshold,
             FollowUpWindow = Conversation.FollowUpWindow(Settings.CodewordFollowUpSeconds),
             Inject = CodewordInject,
-            Transcribe = (samples, isDictation) => TranscribeForCodeword(samples, modelId, isDictation),
+            Transcribe = (samples, isDictation, session) => TranscribeForCodeword(samples, modelId, isDictation, session),
             IsDictating = () => ActiveWorkflow is { IsRecording: true },
         };
     }
 
     // Runs on the listener's thread and waits there; the model serializes its calls anyway.
-    private string TranscribeForCodeword(float[] samples, string modelId, bool isDictation)
+    private string TranscribeForCodeword(float[] samples, string modelId, bool isDictation, string? session)
     {
         var context = string.IsNullOrWhiteSpace(Settings.SpeechContextClaudeCode) ? TextImprovementSettings.Context : Settings.SpeechContextClaudeCode;
+        // NEIF-Anpassung: the running conversation of the target session (written by the ClaudeVoice hook voice-context.ps1).
+        var conversation = session is null ? null : ConversationContext(session, isDictation);
         var language = string.IsNullOrWhiteSpace(TranscriptionSettings.Language) ? "auto" : TranscriptionSettings.Language;
         // The codeword and closing words as vocabulary, so they come out spelled the way the parser reads them.
-        var hints = new SpeechHints([.. TextImprovementSettings.ProtectedTerms, .. CodewordParser.Vocabulary], context, language);
+        var hints = new SpeechHints([.. TextImprovementSettings.ProtectedTerms, .. CodewordParser.Vocabulary], context, language, conversation ?? "");
         // NEIF-Anpassung: set here too — otherwise only a hotkey dictation sets it, and after a start codeword dictations were not kept.
         Transcription.KeepRecordingsDirectory = KeepRecordingsDirectory();
         try
@@ -177,6 +179,33 @@ public sealed partial class AppState
         {
             // No text is an answer here (noise, a cough), not a failure.
             return "";
+        }
+    }
+
+    // NEIF-Anpassung: hooks\voice-context\<session>.txt, the last exchanges of that Claude Code session; null when there is
+    // none. A file that cannot be read is logged and left out: the dictation still works with the fixed context.
+    private string? ConversationContext(string session, bool logSize)
+    {
+        // Session names are short (letter + digit); anything else must not become part of a path.
+        if (!System.Text.RegularExpressions.Regex.IsMatch(session, "^[A-Z][0-9]$")) return null;
+        var path = Path.Combine(ClaudeSessionDirectory.HooksDirectory, "voice-context", session + ".txt");
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var text = File.ReadAllText(path).Trim();
+            if (text.Length == 0) return null;
+            if (logSize) Log.Info($"Codeword: conversation context of {session} for the recognition: {text.Length} characters.");
+            return text;
+        }
+        catch (IOException ex)
+        {
+            Log.Error($"Codeword: conversation context {path} not readable ({ex.Message}), recognizing without it.");
+            return null;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Log.Error($"Codeword: conversation context {path} not readable ({ex.Message}), recognizing without it.");
+            return null;
         }
     }
 
