@@ -109,6 +109,28 @@ public sealed class AppSettings
     /// <summary>Look for new versions on the GitHub releases page.</summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    // NEIF-Anpassung: cancel gesture, auto-Enter in Claude Code, stop claude-speak.
+    /// <summary>
+    /// Hold mode: letting go of only one key of a modifier shortcut and holding the rest for
+    /// <see cref="CancelGestureMilliseconds"/> throws the dictation away.
+    /// </summary>
+    public bool CancelGestureEnabled { get; set; } = true;
+    /// <summary>How long the remaining keys must be held to cancel.</summary>
+    public int CancelGestureMilliseconds { get; set; } = DefaultCancelGestureMilliseconds;
+    /// <summary>Enter follows a pasted dictation, but only in Claude Code in Windows Terminal.</summary>
+    public bool AutoEnterInClaudeCode { get; set; } = true;
+    /// <summary>A recording ends running "claude-speak" processes, so speech output is not dictated along.</summary>
+    public bool StopClaudeSpeakWhileRecording { get; set; } = true;
+
+    public const int DefaultCancelGestureMilliseconds = 1000;
+    public const int MinCancelGestureMilliseconds = 200;
+    public const int MaxCancelGestureMilliseconds = 10000;
+
+    /// <summary><see cref="CancelGestureMilliseconds"/> when it lies in a usable range, else null.</summary>
+    [JsonIgnore]
+    public int? ValidCancelGestureMilliseconds =>
+        CancelGestureMilliseconds is >= MinCancelGestureMilliseconds and <= MaxCancelGestureMilliseconds ? CancelGestureMilliseconds : null;
+
     public KeyCombo? CustomHotkey(WorkflowType type) =>
         CustomHotkeys.TryGetValue(type.Key(), out var combo) ? combo : null;
 

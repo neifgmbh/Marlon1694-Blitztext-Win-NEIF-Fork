@@ -20,8 +20,19 @@ public sealed class ClipboardPasteService : IDisposable
 {
     private sealed record Entry(uint Format, byte[] Data);
 
-    private sealed class PendingPaste(int id, List<Entry> snapshot, string text, ClipboardRestoreTracker tracker)
+    // NEIF-Anpassung: the paste flow reports when it has settled, for the automatic Enter.
+    /// <summary>How a paste ended.</summary>
+    /// <param name="Tracked">The transcript was offered lazily, so reads by the target were seen.</param>
+    /// <param name="ReadCount">How often an app read the transcript.</param>
+    /// <param name="SettledEarly">The wait was cut short by a new paste or by quitting.</param>
+    public sealed record PasteOutcome(bool Tracked, int ReadCount, bool SettledEarly);
+
+    private sealed class PendingPaste(int id, List<Entry> snapshot, string text, ClipboardRestoreTracker tracker, bool tracked, Action<PasteOutcome>? onSettled)
     {
+        // NEIF-Anpassung
+        public bool Tracked { get; } = tracked;
+        public Action<PasteOutcome>? OnSettled { get; } = onSettled;
+
         public int Id { get; } = id;
         public List<Entry> Snapshot { get; } = snapshot;
         public string Text { get; } = text;
@@ -65,7 +76,8 @@ public sealed class ClipboardPasteService : IDisposable
     private double Now => _clock.Elapsed.TotalSeconds;
 
     /// <summary>Puts <paramref name="text"/> on the clipboard, runs <paramref name="sendPasteShortcut"/> and restores the previous clipboard afterwards.</summary>
-    public void Paste(string text, Action sendPasteShortcut)
+    /// <param name="onSettled">NEIF-Anpassung: runs on the UI thread once the paste has settled (restored or left alone).</param>
+    public void Paste(string text, Action sendPasteShortcut, Action<PasteOutcome>? onSettled = null)
     {
         // The snapshot below must hold the user's content, not an earlier transcript.
         Settle();
@@ -77,6 +89,8 @@ public sealed class ClipboardPasteService : IDisposable
             Log.Info("Clipboard content cannot be saved; the transcript stays on the clipboard");
             SetText(text);
             sendPasteShortcut();
+            // NEIF-Anpassung: nothing is tracked here, so nobody can tell whether the paste landed.
+            NotifySettled(onSettled, new PasteOutcome(Tracked: false, ReadCount: 0, SettledEarly: false));
             return;
         }
 
@@ -87,7 +101,7 @@ public sealed class ClipboardPasteService : IDisposable
             Log.Info("Could not offer the transcript lazily; pasting plain text");
             SetText(text);
         }
-        var pending = new PendingPaste(id, snapshot, text, new ClipboardRestoreTracker(Now, Ours, _timings));
+        var pending = new PendingPaste(id, snapshot, text, new ClipboardRestoreTracker(Now, Ours, _timings), lazy, onSettled);
         _pending = pending;
 
         sendPasteShortcut();
@@ -110,7 +124,7 @@ public sealed class ClipboardPasteService : IDisposable
     {
         if (_pending is not { } pending) return;
         _check?.Cancel();
-        Finish(pending, pending.Tracker.SettledDecision(ChangeToken(pending)));
+        Finish(pending, pending.Tracker.SettledDecision(ChangeToken(pending)), settledEarly: true);
     }
 
     private long ChangeToken(PendingPaste pending) =>
@@ -135,21 +149,39 @@ public sealed class ClipboardPasteService : IDisposable
         Finish(pending, decision);
     }
 
-    private void Finish(PendingPaste pending, ClipboardRestoreTracker.Decision decision)
+    private void Finish(PendingPaste pending, ClipboardRestoreTracker.Decision decision, bool settledEarly = false)
     {
         _pending = null;
         var elapsed = (int)((Now - pending.Tracker.PastedAt) * 1000);
         if (decision is not ClipboardRestoreTracker.Decision.RestoreNow)
         {
             Log.Info($"Clipboard changed while waiting; keeping the newer content ({elapsed} ms)");
-            return;
         }
-        if (!Restore(pending.Snapshot))
+        else if (!Restore(pending.Snapshot))
         {
             Log.Error("Could not write the previous clipboard back");
-            return;
         }
-        Log.Info($"Restored the previous clipboard after {elapsed} ms; {pending.Tracker.ReadCount} reads");
+        else
+        {
+            Log.Info($"Restored the previous clipboard after {elapsed} ms; {pending.Tracker.ReadCount} reads");
+        }
+        // NEIF-Anpassung: whether the clipboard came back or not, the paste itself is over now.
+        NotifySettled(pending.OnSettled, new PasteOutcome(pending.Tracked, pending.Tracker.ReadCount, settledEarly));
+    }
+
+    // NEIF-Anpassung
+    private static void NotifySettled(Action<PasteOutcome>? onSettled, PasteOutcome outcome)
+    {
+        if (onSettled is null) return;
+        try
+        {
+            onSettled(outcome);
+        }
+        catch (Exception ex)
+        {
+            // The clipboard bookkeeping must go on; the failure is logged, not hidden.
+            Log.Error($"Handling the end of a paste failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     // MARK: - Window messages

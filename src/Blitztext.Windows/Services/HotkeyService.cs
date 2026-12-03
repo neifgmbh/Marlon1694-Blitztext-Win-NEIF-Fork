@@ -19,11 +19,21 @@ public enum HotkeyEventKind
     /// <summary>Another key was pressed with a modifier-only shortcut, e.g. Strg+Win+→ for desktops.</summary>
     Cancel,
     Escape,
+    // NEIF-Anpassung: cancel gesture in hold mode.
+    /// <summary>
+    /// After an <see cref="Up"/> of a modifier-only shortcut: the last of its keys went up as well.
+    /// The time between the two decides the cancel gesture.
+    /// </summary>
+    Released,
 }
 
 /// <param name="Press">Counts presses, so a cancel only stops what the same press started.</param>
 public sealed record HotkeyEvent(HotkeyEventKind Kind, WorkflowType Type, long Press, WorkflowType? From = null)
 {
+    // NEIF-Anpassung: cancel gesture in hold mode.
+    /// <summary>On <see cref="HotkeyEventKind.Up"/>: a <see cref="HotkeyEventKind.Released"/> follows once the remaining keys are up.</summary>
+    public bool ReleaseFollows { get; init; }
+
     /// <summary>When the hook saw the keys (<see cref="System.Diagnostics.Stopwatch.GetTimestamp"/>).</summary>
     public long Timestamp { get; init; } = System.Diagnostics.Stopwatch.GetTimestamp();
 }
@@ -61,6 +71,8 @@ public sealed class HotkeyService : IDisposable
     private ModifierKeys _activeModifiers;
     private (WorkflowType Type, int Key)? _activeKeyCombo;
     private ModifierKeys _suppressed;
+    // NEIF-Anpassung: the modifier shortcut whose first key went up, until all its keys are up.
+    private (WorkflowType Type, ModifierKeys Modifiers, long Press)? _releasing;
     private long _press;
     private ModifierKeys _captureMaxModifiers;
     private bool _captureSawKey;
@@ -255,6 +267,13 @@ public sealed class HotkeyService : IDisposable
 
     private void EvaluateModifiers(ModifierKeys modifiers)
     {
+        // NEIF-Anpassung: report when the last key of a broken modifier shortcut is up.
+        if (_releasing is { } releasing && (modifiers & releasing.Modifiers) == ModifierKeys.None)
+        {
+            _releasing = null;
+            Post(new HotkeyEvent(HotkeyEventKind.Released, releasing.Type, releasing.Press));
+        }
+
         if (_suppressed != ModifierKeys.None)
         {
             if ((modifiers & _suppressed) == _suppressed && modifiers != ModifierKeys.None && _activeModifierCombo is null) return;
@@ -279,7 +298,14 @@ public sealed class HotkeyService : IDisposable
             // One of the shortcut's keys went up.
             _activeModifierCombo = null;
             if (modifiers != ModifierKeys.None) _suppressed = modifiers;
-            Post(new HotkeyEvent(HotkeyEventKind.Up, active, _press));
+            // NEIF-Anpassung: Released follows once the remaining keys of the shortcut are up too.
+            _releasing = (active, _activeModifiers, _press);
+            Post(new HotkeyEvent(HotkeyEventKind.Up, active, _press) { ReleaseFollows = true });
+            if ((modifiers & _activeModifiers) == ModifierKeys.None)
+            {
+                _releasing = null;
+                Post(new HotkeyEvent(HotkeyEventKind.Released, active, _press));
+            }
             return;
         }
 

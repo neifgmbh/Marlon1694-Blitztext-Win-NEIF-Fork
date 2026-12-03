@@ -904,9 +904,12 @@ public sealed class MicrophoneRecording
 }
 
 /// <summary>
-/// Silences the default sound output while Blitztext records, so a podcast or music does not
+/// Silences the sound outputs while Blitztext records, so a podcast or music does not
 /// run on over the dictation, and restores it exactly as it was. Pausing would be nicer but
 /// would need to know what is playing.
+///
+/// NEIF-Anpassung: every active output, not only the default one. Speech output on another device
+/// (e.g. a monitor's speakers) would otherwise be picked up by the headset microphone.
 /// </summary>
 public sealed class SystemAudioMuter
 {
@@ -922,21 +925,42 @@ public sealed class SystemAudioMuter
     {
         if (_muting) return;
         RestoreIfNeeded();
+        // NEIF-Anpassung: all active outputs; each keeps its own original mute state.
+        _muting = true;
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)) return;
-            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var volume = device.AudioEndpointVolume;
-            // Already silent: nothing to do and nothing to restore later.
-            if (volume.Mute) return;
-            volume.Mute = true;
-            _muted[device.ID] = DateTime.UtcNow;
-            _muting = true;
+            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                using (device)
+                {
+                    try
+                    {
+                        var volume = device.AudioEndpointVolume;
+                        // Already silent: nothing to do and nothing to restore later.
+                        if (volume.Mute) continue;
+                        volume.Mute = true;
+                        _muted[device.ID] = DateTime.UtcNow;
+                    }
+                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+                    {
+                        // One output failing must not keep the others on; the rest goes on.
+                        Log.Error($"Could not mute the sound output '{FriendlyName(device)}': {ex.GetType().Name}: {ex.Message}");
+                    }
+                }
+            }
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
         {
+            Log.Error($"Could not list the sound outputs to mute them: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    // NEIF-Anpassung
+    private static string FriendlyName(MMDevice device)
+    {
+        try { return device.FriendlyName; }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException) { return device.ID; }
     }
 
     public void RestoreIfNeeded()
@@ -960,13 +984,22 @@ public sealed class SystemAudioMuter
                 }
                 catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
                 {
+                    // NEIF-Anpassung: logged; usually the output is gone for now, the retry below applies.
+                    Log.Info($"Could not unmute sound output {id} now, will retry: {ex.GetType().Name}: {ex.Message}");
                 }
                 // Gone for now (unplugged, Bluetooth off): try again next time, for a while.
-                if (DateTime.UtcNow - mutedAt > RetryUnmuteFor) _muted.Remove(id);
+                if (DateTime.UtcNow - mutedAt > RetryUnmuteFor)
+                {
+                    // NEIF-Anpassung
+                    Log.Error($"Gave up unmuting sound output {id}: not available for {RetryUnmuteFor.TotalMinutes:F0} minutes");
+                    _muted.Remove(id);
+                }
             }
         }
-        catch (COMException)
+        catch (COMException ex)
         {
+            // NEIF-Anpassung: logged; the outputs stay listed and are retried next time.
+            Log.Error($"Could not restore the sound outputs: {ex.Message}");
         }
     }
 }

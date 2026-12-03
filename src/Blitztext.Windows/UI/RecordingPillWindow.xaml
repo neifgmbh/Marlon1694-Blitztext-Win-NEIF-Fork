@@ -17,6 +17,9 @@
         <SolidColorBrush x:Key="Lilac" Color="#BB84DF" />
         <SolidColorBrush x:Key="Night" Color="#050722" Opacity="0.94" />
         <SolidColorBrush x:Key="Light" Color="#D9FFFFFF" />
+        <!-- NEIF-Anpassung: cancel gesture -->
+        <SolidColorBrush x:Key="CancelProgress" Color="#BB84DF" Opacity="0.4" />
+        <SolidColorBrush x:Key="CancelDone" Color="#E5484D" Opacity="0.95" />
     </Window.Resources>
     <!-- Night surface with lilac, the same in light and dark mode, so it reads on any window behind it. -->
     <Grid x:Name="Root" Width="148" Height="40" Cursor="Hand" MouseLeftButtonUp="OnClick">
@@ -30,6 +33,18 @@
                 <SolidColorBrush Color="#BB84DF" Opacity="0.35" />
             </Border.BorderBrush>
         </Border>
+
+        <!-- NEIF-Anpassung: fills up while only part of the shortcut is held; red when that cancelled the dictation. -->
+        <Grid x:Name="CancelLayer" Visibility="Collapsed" IsHitTestVisible="False">
+            <Grid.Clip>
+                <RectangleGeometry Rect="0,0,148,40" RadiusX="20" RadiusY="20" />
+            </Grid.Clip>
+            <Rectangle x:Name="CancelFill" Fill="{StaticResource CancelProgress}" RenderTransformOrigin="0,0.5">
+                <Rectangle.RenderTransform>
+                    <ScaleTransform x:Name="CancelScale" ScaleX="0" ScaleY="1" />
+                </Rectangle.RenderTransform>
+            </Rectangle>
+        </Grid>
 
         <!-- Recording -->
         <StackPanel x:Name="RecordingView" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">

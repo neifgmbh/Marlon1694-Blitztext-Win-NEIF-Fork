@@ -21,6 +21,9 @@ public partial class RecordingPillWindow : Window
     private TrayStatus _status = TrayStatus.IdleStatus;
     private int _transition;
     private bool _hiding;
+    // NEIF-Anpassung: cancel gesture. Running while the bar fills, flashing once it cancelled.
+    private bool _cancelGestureRunning;
+    private bool _cancelFlash;
 
     public RecordingPillWindow(AppState app)
     {
@@ -28,6 +31,9 @@ public partial class RecordingPillWindow : Window
         _app = app;
         Bars.Level = () => _app.ActiveWorkflow?.AudioLevel ?? 0;
         app.PropertyChanged += OnAppChanged;
+        // NEIF-Anpassung
+        app.CancelGestureStarted += OnCancelGestureStarted;
+        app.CancelGestureEnded += OnCancelGestureEnded;
         SourceInitialized += (_, _) => MakeNonActivating();
     }
 
@@ -43,6 +49,22 @@ public partial class RecordingPillWindow : Window
         if (!_app.Settings.ShowsRecordingIndicator)
         {
             HideNow();
+            return;
+        }
+        // NEIF-Anpassung: the red flash hides the pill itself; an undecided gesture keeps it up.
+        if (status is TrayStatus.Recording)
+        {
+            _cancelFlash = false;
+            if (!_cancelGestureRunning) ResetCancelBar();
+        }
+        else if (_cancelFlash)
+        {
+            return;
+        }
+        else if (_cancelGestureRunning)
+        {
+            if (status is TrayStatus.Processing) ShowView(ProcessingView);
+            else if (status is TrayStatus.Success) ShowView(DoneView);
             return;
         }
         switch (status)
@@ -110,6 +132,9 @@ public partial class RecordingPillWindow : Window
             if (current != _transition) return;
             _hiding = false;
             Hide();
+            // NEIF-Anpassung
+            _cancelFlash = false;
+            ResetCancelBar();
         };
         BeginAnimation(OpacityProperty, fade);
     }
@@ -120,6 +145,54 @@ public partial class RecordingPillWindow : Window
         _hiding = false;
         BeginAnimation(OpacityProperty, null);
         Hide();
+        // NEIF-Anpassung
+        _cancelFlash = false;
+        ResetCancelBar();
+    }
+
+    // MARK: - Cancel gesture
+
+    // NEIF-Anpassung: cancel gesture in hold mode, see AppState.CancelGestureStarted.
+
+    private void OnCancelGestureStarted(TimeSpan remaining)
+    {
+        if (!_app.Settings.ShowsRecordingIndicator) return;
+        _cancelGestureRunning = true;
+        _cancelFlash = false;
+        CancelFill.BeginAnimation(OpacityProperty, null);
+        CancelFill.Opacity = 1;
+        CancelFill.Fill = (System.Windows.Media.Brush)Resources["CancelProgress"];
+        CancelLayer.Visibility = Visibility.Visible;
+        CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(0, 1, remaining));
+        if (!IsVisible || _hiding) ShowAfter(placing: !IsVisible, delay: 0);
+    }
+
+    private void OnCancelGestureEnded(bool cancelled)
+    {
+        if (!_cancelGestureRunning) return;
+        _cancelGestureRunning = false;
+        if (!cancelled)
+        {
+            ResetCancelBar();
+            Update(_status);
+            return;
+        }
+        // Full and red for a moment, then gone.
+        _cancelFlash = true;
+        CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+        CancelScale.ScaleX = 1;
+        CancelFill.Fill = (System.Windows.Media.Brush)Resources["CancelDone"];
+        CancelFill.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.55, TimeSpan.FromMilliseconds(110)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(2) });
+        HideAfter(TimeSpan.FromMilliseconds(480));
+    }
+
+    private void ResetCancelBar()
+    {
+        CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+        CancelScale.ScaleX = 0;
+        CancelFill.BeginAnimation(OpacityProperty, null);
+        CancelFill.Opacity = 1;
+        CancelLayer.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>Bottom centre, above the taskbar, of the screen with the pointer.</summary>

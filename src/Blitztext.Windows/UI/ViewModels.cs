@@ -320,6 +320,25 @@ public sealed class SettingsViewModel : PageModel
         set => App.UpdateSettings(s => s.App.MuteOutputWhileRecording = value);
     }
 
+    // NEIF-Anpassung: cancel gesture, auto-Enter in Claude Code, stop claude-speak.
+    public bool CancelGestureEnabled
+    {
+        get => App.Settings.CancelGestureEnabled;
+        set => App.UpdateSettings(s => s.App.CancelGestureEnabled = value);
+    }
+
+    public bool AutoEnterInClaudeCode
+    {
+        get => App.Settings.AutoEnterInClaudeCode;
+        set => App.UpdateSettings(s => s.App.AutoEnterInClaudeCode = value);
+    }
+
+    public bool StopClaudeSpeakWhileRecording
+    {
+        get => App.Settings.StopClaudeSpeakWhileRecording;
+        set => App.UpdateSettings(s => s.App.StopClaudeSpeakWhileRecording = value);
+    }
+
     public bool RestoreClipboardAfterPaste
     {
         get => App.Settings.RestoreClipboardAfterPaste;

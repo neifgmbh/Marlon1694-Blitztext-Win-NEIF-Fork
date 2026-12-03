@@ -23,6 +23,8 @@ internal static class InputSender
     public const int VK_RMENU = 0xA5;
     public const int VK_ESCAPE = 0x1B;
     public const int VK_V = 0x56;
+    // NEIF-Anpassung
+    public const int VK_RETURN = 0x0D;
     /// <summary>
     /// An unassigned key. Pressed while Win or Alt is held, Windows no longer treats their
     /// release as "open Start" or "go to the menu bar" (the trick AutoHotkey uses).
@@ -57,6 +59,14 @@ internal static class InputSender
         }
         inputs.AddRange(held.Select(k => Key(k, true)));
         Send(inputs.ToArray());
+    }
+
+    // NEIF-Anpassung: automatic Enter in Claude Code.
+    /// <summary>Enter, as if typed. False when Windows did not take the input (e.g. blocked by a higher integrity level).</summary>
+    public static bool SendEnter()
+    {
+        INPUT[] inputs = [Key(VK_RETURN, false), Key(VK_RETURN, true)];
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
     }
 
     /// <summary>Ctrl+V, as if typed.</summary>

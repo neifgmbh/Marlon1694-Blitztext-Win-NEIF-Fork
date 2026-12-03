@@ -147,7 +147,17 @@
                             <TextBlock Style="{StaticResource Desc}" Text="Eine kleine lila Anzeige bewegt sich mit deiner Stimme, solange Blitztext aufnimmt und schreibt. Ein Klick darauf stoppt die Aufnahme." />
 
                             <CheckBox Style="{StaticResource ToggleSwitch}" Content="Ton aus während der Aufnahme" IsChecked="{Binding MuteOutputWhileRecording, Mode=TwoWay}" />
-                            <TextBlock Style="{StaticResource Desc}" Text="Podcast, Musik oder Video sind stumm, solange Blitztext aufnimmt, und danach sofort wieder zu hören." />
+                            <TextBlock Style="{StaticResource Desc}" Text="Podcast, Musik oder Video sind stumm, solange Blitztext aufnimmt, und danach sofort wieder zu hören. Gilt für alle aktiven Ausgabegeräte, nicht nur das Standardgerät." />
+
+                            <!-- NEIF-Anpassung: cancel gesture, auto-Enter in Claude Code, stop claude-speak. -->
+                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Sprachausgabe (claude-speak) beenden" IsChecked="{Binding StopClaudeSpeakWhileRecording, Mode=TwoWay}" />
+                            <TextBlock Style="{StaticResource Desc}" Text="Beim Start einer Aufnahme werden laufende claude-speak-Prozesse beendet, damit die Sprachausgabe nicht mitdiktiert wird." />
+
+                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Abbrechen durch Halten" IsChecked="{Binding CancelGestureEnabled, Mode=TwoWay}" />
+                            <TextBlock Style="{StaticResource Desc}" Text="Modus Halten: Nur eine Taste loslassen und die andere eine Sekunde weiter halten verwirft das Diktat. Die Anzeige füllt sich dabei und leuchtet rot, wenn abgebrochen wurde. Die Dauer steht in settings.json (cancelGestureMilliseconds)." />
+
+                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Enter in Claude Code" IsChecked="{Binding AutoEnterInClaudeCode, Mode=TwoWay}" />
+                            <TextBlock Style="{StaticResource Desc}" Text="Nach dem Einfügen in Claude Code (Windows Terminal) wird automatisch Enter gedrückt. Tippen oder Klicken direkt nach dem Einfügen verhindert das Enter." />
 
                             <CheckBox Style="{StaticResource ToggleSwitch}" Content="Zwischenablage danach wiederherstellen" IsChecked="{Binding RestoreClipboardAfterPaste, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource Desc}" Text="Was du vorher kopiert hattest, ist nach dem Einfügen wieder da. Der Verlauf der Windows-Zwischenablage (Win + V) übernimmt das Diktat nicht." />

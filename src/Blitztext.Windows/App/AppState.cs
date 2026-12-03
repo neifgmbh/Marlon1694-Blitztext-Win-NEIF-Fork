@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using Blitztext.Core.AI;
 using Blitztext.Core.History;
+using Blitztext.Core.Paste;
 using Blitztext.Core.Settings;
 using Blitztext.Core.Text;
 using Blitztext.Core.Workflows;
@@ -64,6 +65,13 @@ public sealed partial class AppState : ObservableObject
     private CancellationTokenSource? _mute;
     /// <summary>Mode chosen at key down per shortcut, so key up (hold mode) stops the same dictation.</summary>
     private readonly Dictionary<WorkflowType, WorkflowType> _shortcutModes = [];
+    // NEIF-Anpassung: cancel gesture in hold mode, see HoldCancelGesture.
+    private HoldCancelGesture? _cancelGesture;
+    private DictationWorkflow? _cancelGestureWorkflow;
+    private long _cancelGesturePress;
+    /// <summary>The finished text of a dictation whose cancel gesture is still undecided.</summary>
+    private string? _heldOutput;
+    private CancellationTokenSource? _cancelGestureClock;
 
     public HotkeyService Hotkeys { get; } = new();
     public Microphone Microphone { get; } = new();
@@ -94,6 +102,11 @@ public sealed partial class AppState : ObservableObject
     public event Action? ShowPopoverRequested;
     public event Action? DismissPopoverRequested;
     public event Action? ChooseAudioFileRequested;
+    // NEIF-Anpassung: the recording pill shows the cancel gesture.
+    /// <summary>The first key of the shortcut went up; holding the rest for this long cancels.</summary>
+    public event Action<TimeSpan>? CancelGestureStarted;
+    /// <summary>The cancel gesture is decided: true when the dictation was thrown away.</summary>
+    public event Action<bool>? CancelGestureEnded;
 
     public AppState(SettingsStore settingsStore)
     {
@@ -308,6 +321,8 @@ public sealed partial class AppState : ObservableObject
             return;
         }
 
+        // NEIF-Anpassung: a new dictation ends a cancel gesture still waiting for its keys.
+        AbandonCancelGesture("a new dictation started");
         ActiveWorkflow?.Reset();
         _statusReset?.Cancel();
         _workflowCleanup?.Cancel();
@@ -341,7 +356,8 @@ public sealed partial class AppState : ObservableObject
         workflow.Start(requestedAt == 0 ? Stopwatch.GetTimestamp() : requestedAt);
         ReadActiveField();
 
-        if (Settings.MuteOutputWhileRecording && workflow.IsRecording)
+        // NEIF-Anpassung: also ends running claude-speak speech output, independent of muting.
+        if ((Settings.MuteOutputWhileRecording || Settings.StopClaudeSpeakWhileRecording) && workflow.IsRecording)
         {
             // A short delay: Strg+Win+→ (desktops) cancels within a moment and should not cut the sound.
             _mute?.Cancel();
@@ -349,7 +365,9 @@ public sealed partial class AppState : ObservableObject
             _mute = mute;
             _ = Task.Delay(220, mute.Token).ContinueWith(t =>
             {
-                if (!t.IsCanceled && ActiveWorkflow == workflow && workflow.IsRecording) _audioMuter.Mute();
+                if (t.IsCanceled || ActiveWorkflow != workflow || !workflow.IsRecording) return;
+                if (Settings.MuteOutputWhileRecording) _audioMuter.Mute();
+                if (Settings.StopClaudeSpeakWhileRecording) ClaudeSpeakStopper.StopAllInBackground();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
         Page = source == WorkflowLaunchSource.Manual ? PopoverPage.Workflow : PopoverPage.Main;
@@ -392,6 +410,8 @@ public sealed partial class AppState : ObservableObject
 
     public void ResetCurrentWorkflow()
     {
+        // NEIF-Anpassung
+        AbandonCancelGesture("the dictation was reset");
         ActiveWorkflow?.Reset();
         _audioMuter.RestoreIfNeeded();
         ActiveWorkflow = null;
@@ -425,6 +445,8 @@ public sealed partial class AppState : ObservableObject
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         _mute?.Cancel();
         _audioMuter.RestoreIfNeeded();
+        // NEIF-Anpassung
+        AbandonCancelGesture("Blitztext quits");
         ActiveWorkflow?.Reset();
         Clipboard.SettleNow();
         _settingsStore.Flush();
@@ -436,6 +458,12 @@ public sealed partial class AppState : ObservableObject
     private void HandleWorkflowOutput(DictationWorkflow workflow, string dictated)
     {
         if (ActiveWorkflow != workflow) return;
+        // NEIF-Anpassung: transcription started at the first key release; the paste waits for the gesture.
+        if (_cancelGesture is { IsDecided: false } && _cancelGestureWorkflow == workflow)
+        {
+            _heldOutput = dictated;
+            return;
+        }
         var text = dictated;
         // The AI modes shape their own paragraphs; word-for-word dictation gets them here.
         if (Settings.AutomaticParagraphs && workflow.Type == WorkflowType.TapTalk)
@@ -465,7 +493,8 @@ public sealed partial class AppState : ObservableObject
             }
         }
         _lastPaste = null;
-        _ = PasteAtCursorAsync(output, _activePasteTarget);
+        // NEIF-Anpassung: dictations may get an automatic Enter in Claude Code.
+        _ = PasteAtCursorAsync(output, _activePasteTarget, isDictation: true);
         ScheduleWhatsNewAfterDictation();
         if (_activeLaunchSource == WorkflowLaunchSource.HotkeyBackground) Page = PopoverPage.Main;
         ScheduleWorkflowCleanup(workflow, TimeSpan.FromSeconds(1.05));
@@ -585,7 +614,17 @@ public sealed partial class AppState : ObservableObject
                 if (Settings.HotkeyMode != HotkeyMode.Hold) return;
                 if (ActiveWorkflow is { } active && active.StartedByPress == hotkeyEvent.Press && active.IsRecording)
                 {
+                    // NEIF-Anpassung: the transcription starts right away; the paste waits for the cancel gesture.
+                    if (Settings.CancelGestureEnabled && hotkeyEvent.ReleaseFollows) BeginCancelGesture(active, hotkeyEvent);
                     active.Stop();
+                }
+                break;
+            // NEIF-Anpassung: the remaining keys of the shortcut went up.
+            case HotkeyEventKind.Released:
+                if (_cancelGesture is { IsDecided: false } gesture && _cancelGesturePress == hotkeyEvent.Press)
+                {
+                    gesture.AllKeysReleased(Seconds(hotkeyEvent.Timestamp));
+                    FinishCancelGesture(gesture);
                 }
                 break;
             case HotkeyEventKind.Upgrade:
@@ -641,6 +680,95 @@ public sealed partial class AppState : ObservableObject
         {
             _ = ApplyWebsiteRuleAsync(started, target);
         }
+    }
+
+    // MARK: - Cancel gesture
+
+    // NEIF-Anpassung: cancel gesture in hold mode.
+
+    private static double Seconds(long timestamp) => timestamp / (double)Stopwatch.Frequency;
+
+    private static double Now => Seconds(Stopwatch.GetTimestamp());
+
+    private void BeginCancelGesture(DictationWorkflow workflow, HotkeyEvent up)
+    {
+        AbandonCancelGesture("a new key release started another one");
+        if (Settings.ValidCancelGestureMilliseconds is not { } milliseconds)
+        {
+            Log.Error($"Cancel gesture off for this dictation: cancelGestureMilliseconds {Settings.CancelGestureMilliseconds} "
+                + $"is outside {AppSettings.MinCancelGestureMilliseconds}..{AppSettings.MaxCancelGestureMilliseconds}");
+            return;
+        }
+        var gesture = new HoldCancelGesture(Seconds(up.Timestamp), milliseconds / 1000.0);
+        _cancelGesture = gesture;
+        _cancelGestureWorkflow = workflow;
+        _cancelGesturePress = up.Press;
+        _heldOutput = null;
+        var clock = new CancellationTokenSource();
+        _cancelGestureClock = clock;
+        CancelGestureStarted?.Invoke(TimeSpan.FromSeconds(Math.Max(0, gesture.CancelAt - Now)));
+        RunCancelGestureClock(gesture, clock.Token);
+    }
+
+    /// <summary>Cancels once the time runs out with keys still held; a release decides first through <see cref="HotkeyEventKind.Released"/>.</summary>
+    private async void RunCancelGestureClock(HoldCancelGesture gesture, CancellationToken token)
+    {
+        try
+        {
+            while (_cancelGesture == gesture && !gesture.IsDecided)
+            {
+                var wait = gesture.CancelAt - Now;
+                // Timers may wake a little early; check again rather than cancel too soon.
+                if (wait > 0) await Task.Delay(TimeSpan.FromSeconds(wait) + TimeSpan.FromMilliseconds(5), token);
+                if (_cancelGesture != gesture || gesture.IsDecided) return;
+                if (gesture.Update(Now) == HoldCancelGesture.State.Cancelled)
+                {
+                    FinishCancelGesture(gesture);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Abandoned or decided by the release; nothing left to do.
+        }
+    }
+
+    private void FinishCancelGesture(HoldCancelGesture gesture)
+    {
+        if (_cancelGesture != gesture) return;
+        var workflow = _cancelGestureWorkflow;
+        var held = _heldOutput;
+        ClearCancelGesture();
+        var cancelled = gesture.Current == HoldCancelGesture.State.Cancelled;
+        CancelGestureEnded?.Invoke(cancelled);
+        if (cancelled)
+        {
+            Log.Info("Dictation cancelled by key gesture");
+            if (workflow is not null && ActiveWorkflow == workflow) ResetCurrentWorkflow();
+            return;
+        }
+        Log.Info($"Cancel gesture: all keys up after {(Now - gesture.FirstReleaseAt) * 1000:F0} ms, the dictation goes ahead");
+        if (held is not null && workflow is not null) HandleWorkflowOutput(workflow, held);
+    }
+
+    /// <summary>Ends an undecided gesture without a decision; a held text is dropped and that is logged.</summary>
+    private void AbandonCancelGesture(string reason)
+    {
+        if (_cancelGesture is null) return;
+        var held = _heldOutput is not null;
+        ClearCancelGesture();
+        CancelGestureEnded?.Invoke(false);
+        Log.Info($"Cancel gesture abandoned: {reason}" + (held ? "; the finished dictation is not pasted" : ""));
+    }
+
+    private void ClearCancelGesture()
+    {
+        _cancelGestureClock?.Cancel();
+        _cancelGestureClock = null;
+        _cancelGesture = null;
+        _cancelGestureWorkflow = null;
+        _heldOutput = null;
     }
 
     // MARK: - Model download
@@ -721,7 +849,8 @@ public sealed partial class AppState : ObservableObject
     /// <see cref="AppSettings.RestoreClipboardAfterPaste"/> the previous clipboard comes back once the
     /// target app has read the text. When pasting is impossible, the text stays on the clipboard.
     /// </summary>
-    internal async Task PasteAtCursorAsync(string text, TargetApp? target)
+    /// <param name="isDictation">NEIF-Anpassung: a dictation may get an automatic Enter in Claude Code.</param>
+    internal async Task PasteAtCursorAsync(string text, TargetApp? target, bool isDictation = false)
     {
         if (IsPopoverShown)
         {
@@ -746,14 +875,14 @@ public sealed partial class AppState : ObservableObject
             {
                 if (foreground == target.ProcessId)
                 {
-                    await PerformPasteAsync(text);
+                    await PerformPasteAsync(text, isDictation);
                     return;
                 }
                 target.Activate();
             }
             else if (foreground != 0 && foreground != (uint)Environment.ProcessId)
             {
-                await PerformPasteAsync(text);
+                await PerformPasteAsync(text, isDictation);
                 return;
             }
             var delay = attempts switch { >= 16 => 15, >= 8 => 25, _ => 40 };
@@ -764,21 +893,82 @@ public sealed partial class AppState : ObservableObject
         PasteHint = "Der Text liegt in der Zwischenablage (Strg+V).";
     }
 
-    private async Task PerformPasteAsync(string text)
+    private async Task PerformPasteAsync(string text, bool isDictation)
     {
         // Win or Alt of the shortcut may still be down; Win+Strg+V would open the sound panel.
         await InputSender.WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(1.5));
         var foreground = TargetApp.CaptureForeground();
         _lastPaste = foreground is null ? null : (foreground.Window, text, DateTime.UtcNow, Hotkeys.UserInput);
+        // NEIF-Anpassung: Enter after the paste, only in Claude Code.
+        var enterTarget = isDictation && Settings.AutoEnterInClaudeCode ? AutoEnterTarget(foreground) : null;
         if (Settings.RestoreClipboardAfterPaste)
         {
-            Clipboard.Paste(text, InputSender.SendPaste);
+            Clipboard.Paste(text, InputSender.SendPaste,
+                enterTarget is { } claude ? outcome => PressEnterAfterPaste(claude.Window, claude.UserInput, outcome) : null);
         }
         else
         {
             Clipboard.Copy(text);
             InputSender.SendPaste();
+            if (enterTarget is not null)
+            {
+                // Only the delayed clipboard rendering tells when the terminal has read the text.
+                Log.Info("Auto-Enter skipped: with \"Zwischenablage danach wiederherstellen\" off the paste cannot be confirmed");
+            }
         }
+    }
+
+    // MARK: - Auto-Enter
+
+    // NEIF-Anpassung: automatic Enter after a dictation, only in Claude Code (see AutoEnter).
+
+    /// <summary>The window pasted into when it is Claude Code, with the user input count at the paste; else null.</summary>
+    private (IntPtr Window, long UserInput)? AutoEnterTarget(TargetApp? foreground)
+    {
+        if (foreground is null)
+        {
+            Log.Info("Auto-Enter: no window in front at the paste, no Enter");
+            return null;
+        }
+        if (!string.Equals(foreground.ProcessName, "windowsterminal.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            Log.Info($"Auto-Enter: target is {foreground.ProcessName}, not Windows Terminal, no Enter");
+            return null;
+        }
+        var title = Interop.NativeMethods.WindowTitle(foreground.Window);
+        if (!AutoEnter.IsClaudeCodeTerminal(foreground.ProcessName, title))
+        {
+            Log.Info($"Auto-Enter: Windows Terminal without Claude Code status in the title '{title}', no Enter");
+            return null;
+        }
+        Log.Info($"Auto-Enter: armed for Claude Code '{title}', Enter follows once the paste has settled");
+        return (foreground.Window, Hotkeys.UserInput);
+    }
+
+    /// <summary>Runs once the clipboard service saw the terminal read the text and the reads went quiet.</summary>
+    private void PressEnterAfterPaste(IntPtr window, long userInputAtPaste, ClipboardPasteService.PasteOutcome outcome)
+    {
+        var foreground = TargetApp.CaptureForeground();
+        var sameWindow = foreground is not null && foreground.Window == window;
+        var title = sameWindow ? Interop.NativeMethods.WindowTitle(window) : "";
+        var decision = AutoEnter.AfterPaste(
+            outcome.Tracked,
+            outcome.ReadCount,
+            outcome.SettledEarly,
+            userActedSince: Hotkeys.UserInput != userInputAtPaste,
+            sameWindowInFront: sameWindow,
+            stillClaudeCode: sameWindow && AutoEnter.IsClaudeCodeTerminal(foreground!.ProcessName, title));
+        if (!decision.PressEnter)
+        {
+            Log.Info($"Auto-Enter: no Enter, {decision.Reason}");
+            return;
+        }
+        if (!InputSender.SendEnter())
+        {
+            Log.Error($"Auto-Enter: Windows did not accept the Enter key for '{title}'");
+            return;
+        }
+        Log.Info($"Auto-Enter: pressed Enter in '{title}' ({outcome.ReadCount} reads)");
     }
 
     // MARK: - Popover
