@@ -24,6 +24,9 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
 
     public ModelStore Store => store;
 
+    /// <summary>NEIF-Anpassung: receives engine notes such as a GPU fallback; never dictated text.</summary>
+    public Action<string>? Log { get; set; }
+
     public bool IsReady(string modelId)
     {
         lock (_lock) return _engine is not null && _engineModelId == modelId;
@@ -51,7 +54,8 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
         string modelId,
         Action? onSlowPreparation = null,
         TimeSpan? slowAfter = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SpeechHints? hints = null)
     {
         using var watcherCancel = new CancellationTokenSource();
         var watcher = Task.Run(async () =>
@@ -63,7 +67,10 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
         try
         {
             var engine = await EngineAsync(modelId);
-            var text = await engine.TranscribeAsync(samples, cancellationToken);
+            // NEIF-Anpassung: engines that take a prompt get the user's terms and context.
+            var text = engine is IHintedSpeechEngine hinted
+                ? await hinted.TranscribeAsync(samples, hints, cancellationToken)
+                : await engine.TranscribeAsync(samples, cancellationToken);
             text = HallucinationFilter.RemovingTrailingCredits(text);
             if (text.Length == 0) throw new LocalTranscriptionException(NoTextMessage);
             return text;
@@ -129,6 +136,8 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
             return model.Engine switch
             {
                 SpeechEngineKind.Parakeet => new ParakeetEngine(store),
+                // NEIF-Anpassung
+                SpeechEngineKind.WhisperGpu => new WhisperEngine(store.PathOf(model, model.Files[0].Name), useGpu: true, Log),
                 _ => new WhisperEngine(store.PathOf(model, model.Files[0].Name)),
             };
         }

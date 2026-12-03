@@ -16,7 +16,9 @@ public sealed record DictationContext(
     LocalTranscriptionService Transcription,
     TextRewriter Rewriter,
     Func<WorkflowType, string> Instruction,
-    Func<string?> FieldContext);
+    Func<string?> FieldContext,
+    // NEIF-Anpassung: terms and context for speech models that take a prompt.
+    SpeechHints? SpeechHints = null);
 
 /// <summary>
 /// One dictation in any mode: record, transcribe locally, clean up and, for the AI modes,
@@ -178,7 +180,9 @@ public sealed partial class DictationWorkflow : ObservableObject
                 {
                     if (!cancel.IsCancellationRequested) Phase = new WorkflowPhase.Running(LocalTranscriptionService.SlowPreparationMessage);
                 }, null),
-                cancellationToken: cancel.Token);
+                cancellationToken: cancel.Token,
+                // NEIF-Anpassung
+                hints: _context.SpeechHints);
             if (cancel.IsCancellationRequested) return;
 
             var cleaned = TranscriptionQualityService.CleanedTranscript(raw);

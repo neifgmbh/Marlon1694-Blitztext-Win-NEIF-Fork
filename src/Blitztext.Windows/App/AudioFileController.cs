@@ -69,6 +69,7 @@ public sealed partial class AudioFileController(AppState appState) : ObservableO
         var modelId = appState.SelectedModel.Id;
         var postProcessor = appState.PostProcessor;
         var paragraphs = appState.Settings.AutomaticParagraphs;
+        var hints = appState.SpeechHintsFor(null);
         try
         {
             var clip = await Task.Run(() => AudioFileDecoder.Decode(path), cancel.Token);
@@ -83,7 +84,9 @@ public sealed partial class AudioFileController(AppState appState) : ObservableO
                 {
                     if (!cancel.IsCancellationRequested) Work(LocalTranscriptionService.SlowPreparationMessage);
                 }),
-                cancellationToken: cancel.Token);
+                cancellationToken: cancel.Token,
+                // NEIF-Anpassung: an audio file has no target app, so the general context applies.
+                hints: hints);
             var processed = await Task.Run(() =>
             {
                 var result = postProcessor.Process(TranscriptionQualityService.CleanedTranscript(raw));

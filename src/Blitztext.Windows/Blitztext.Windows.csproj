@@ -47,7 +47,8 @@
 
   <!-- Whisper.net copies its native libraries for every platform; Blitztext ships win-x64 only. -->
   <PropertyGroup>
-    <BlitztextForeignRuntimes>linux-arm;linux-arm64;linux-x64;linux-musl-x64;macos-arm64;macos-x64;win-arm64;win-x86</BlitztextForeignRuntimes>
+    <!-- NEIF-Anpassung: vulkan/linux-x64 comes with the Vulkan runtime of Whisper.net. -->
+    <BlitztextForeignRuntimes>linux-arm;linux-arm64;linux-x64;linux-musl-x64;macos-arm64;macos-x64;win-arm64;win-x86;vulkan/linux-x64</BlitztextForeignRuntimes>
   </PropertyGroup>
 
   <Target Name="BlitztextRemoveForeignRuntimes" AfterTargets="CopyFilesToOutputDirectory">

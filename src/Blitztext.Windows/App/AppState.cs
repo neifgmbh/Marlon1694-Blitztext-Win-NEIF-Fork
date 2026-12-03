@@ -115,7 +115,8 @@ public sealed partial class AppState : ObservableObject
         _settings = settingsStore.Load();
         Clipboard = new ClipboardPasteService();
         Installer = new ModelInstaller(Models);
-        Transcription = new LocalTranscriptionService(Models);
+        // NEIF-Anpassung: the GPU engine logs which runtime it got, or why it fell back to the CPU.
+        Transcription = new LocalTranscriptionService(Models) { Log = Log.Info };
         AiClient = new AIClient(ApiKeys);
         Rewriter = new TextRewriter(AiClient, ApiKeys, () => _settings.AiProvider);
         History = new TranscriptHistoryStore(AppPaths.HistoryFile, new DpapiProtector(), _settings.App.HistoryRetention);
@@ -300,6 +301,24 @@ public sealed partial class AppState : ObservableObject
         IsDictionaryWord = DictionaryWordChecker.Shared.IsKnownWord,
     };
 
+    /// <summary>
+    /// NEIF-Anpassung: terms and context for the speech model. In Claude Code the own Claude Code
+    /// context applies when set; everywhere else the context of the text improvement.
+    /// </summary>
+    public SpeechHints SpeechHintsFor(TargetApp? target)
+    {
+        var context = TextImprovementSettings.Context;
+        if (!string.IsNullOrWhiteSpace(Settings.SpeechContextClaudeCode) && target is not null
+            && AutoEnter.IsClaudeCodeTerminal(target.ProcessName, Interop.NativeMethods.WindowTitle(target.Window)))
+        {
+            context = Settings.SpeechContextClaudeCode;
+        }
+        var language = Settings.GpuWhisperUsesDictationLanguage && !string.IsNullOrWhiteSpace(TranscriptionSettings.Language)
+            ? TranscriptionSettings.Language
+            : "auto";
+        return new SpeechHints(TextImprovementSettings.ProtectedTerms, context, language);
+    }
+
     public string Instruction(WorkflowType type) => type switch
     {
         WorkflowType.TextImprover => ModePrompts.TextImprovement(TextImprovementSettings),
@@ -338,7 +357,9 @@ public sealed partial class AppState : ObservableObject
             Transcription,
             Rewriter,
             Instruction,
-            () => Settings.AiSeesFieldContext ? _activeField?.AiContext : null))
+            () => Settings.AiSeesFieldContext ? _activeField?.AiContext : null,
+            // NEIF-Anpassung
+            SpeechHintsFor(_activePasteTarget)))
         {
             StartedByPress = press,
             EndsOnRelease = source == WorkflowLaunchSource.HotkeyBackground && Settings.HotkeyMode == HotkeyMode.Hold,

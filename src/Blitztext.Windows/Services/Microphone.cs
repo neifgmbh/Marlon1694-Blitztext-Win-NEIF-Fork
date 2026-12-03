@@ -925,17 +925,35 @@ public sealed class SystemAudioMuter
     {
         if (_muting) return;
         RestoreIfNeeded();
-        // NEIF-Anpassung: all active outputs; each keeps its own original mute state.
+        // NEIF-Anpassung: the default output (as upstream) plus every output without a microphone of its own;
+        // each keeps its own original mute state. Outputs of a headset (same container as a microphone) are
+        // left alone apart from the default one: muting a headset's communication channel makes many headsets
+        // (e.g. EPOS GSP 670) mute their microphone in hardware too, which cut holes into the dictation.
         _muting = true;
         try
         {
             using var enumerator = new MMDeviceEnumerator();
+            var defaultId = enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
+                ? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID
+                : null;
+            var microphoneContainers = new HashSet<Guid>();
+            foreach (var capture in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+            {
+                using (capture)
+                {
+                    if (ContainerId(capture) is { } container) microphoneContainers.Add(container);
+                }
+            }
             foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
                 using (device)
                 {
                     try
                     {
+                        if (device.ID != defaultId && ContainerId(device) is { } container && microphoneContainers.Contains(container))
+                        {
+                            continue;
+                        }
                         var volume = device.AudioEndpointVolume;
                         // Already silent: nothing to do and nothing to restore later.
                         if (volume.Mute) continue;
@@ -953,6 +971,25 @@ public sealed class SystemAudioMuter
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
         {
             Log.Error($"Could not list the sound outputs to mute them: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // NEIF-Anpassung: PKEY_Device_ContainerId – endpoints of the same physical device share it.
+    private static readonly PropertyKey ContainerIdKey = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+
+    // NEIF-Anpassung
+    private static Guid? ContainerId(MMDevice device)
+    {
+        try
+        {
+            var store = device.Properties;
+            if (!store.Contains(ContainerIdKey)) return null;
+            return store[ContainerIdKey].Value is Guid id ? id : null;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+        {
+            Log.Error($"Could not read the container of sound device '{FriendlyName(device)}': {ex.GetType().Name}: {ex.Message}");
+            return null;
         }
     }
 

@@ -12,6 +12,7 @@ It uses the following components. Speech models are downloaded on demand and are
 - **Whisper.net** (https://github.com/sandrohanea/whisper.net), MIT License, Copyright (c) 2023 Sandro Hanea.
 - **whisper.cpp / ggml** (https://github.com/ggml-org/whisper.cpp), MIT License, Copyright (c) 2023-2026 The ggml authors.
 - **OpenAI Whisper** models (https://github.com/openai/whisper), MIT License, Copyright (c) 2022 OpenAI, downloaded in the ggml format from https://huggingface.co/ggerganov/whisper.cpp.
+- NEIF-Anpassung: **Whisper.net.Runtime.Vulkan** (https://github.com/sandrohanea/whisper.net), MIT License, the Vulkan build of whisper.cpp / ggml for the models on the graphics card. The Vulkan loader itself comes with the graphics driver.
 
 ## Audio
 

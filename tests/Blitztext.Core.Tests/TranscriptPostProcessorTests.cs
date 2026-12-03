@@ -30,6 +30,15 @@ public class TranscriptPostProcessorTests
         Assert.Equal("Prüf n8n bitte.", Processor().Process("Prüf n 8 n bitte."));
     }
 
+    // NEIF-Anpassung: terms with own punctuation must not double it ("..NET", "C##").
+    [Fact]
+    public void KeepsPunctuationOfTermsSingle()
+    {
+        var processor = new TranscriptPostProcessor { CustomTerms = ["C#", ".NET"], Language = "de" };
+        Assert.Equal("Wir nutzen C# und .NET.", processor.Process("Wir nutzen C# und .NET."));
+        Assert.Equal("Wir nutzen C# und .NET.", processor.Process("Wir nutzen c# und .net."));
+    }
+
     [Fact]
     public void DoesNotMergeAcrossPunctuation()
     {

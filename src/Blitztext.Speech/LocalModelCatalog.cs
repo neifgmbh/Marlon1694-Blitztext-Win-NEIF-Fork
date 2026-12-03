@@ -4,6 +4,8 @@ public enum SpeechEngineKind
 {
     Parakeet,
     Whisper,
+    // NEIF-Anpassung: Whisper on the graphics card (Vulkan), with the user's terms as prompt.
+    WhisperGpu,
 }
 
 /// <summary>A file the model needs, with its size and SHA-256 when known.</summary>
@@ -98,7 +100,45 @@ public static class LocalModelCatalog
         Files = [new ModelFile("ggml-large-v3-turbo-q5_0.bin", 0)],
     };
 
-    public static readonly IReadOnlyList<LocalModelInfo> All = [Parakeet, WhisperSmall, WhisperTurbo];
+    // NEIF-Anpassung: GPU variants. Measured on an RTX 3060 with German dictations full of
+    // technical terms (TTS audio): Parakeet on the CPU wrote 58 % of the terms correctly, Turbo
+    // on the GPU with the terms as prompt 84 %, at about the same latency (0.34 s for 3 s,
+    // 0.42 s for 10 s of audio) and 0.8 GB of graphics memory. Large v3 reaches 89 % but takes
+    // twice as long for long dictations and 1.6 GB. Own ids and folders, so the CPU entries
+    // stay as they are. Accuracy below: Turbo as the CPU entry (same model); Large v3 has no
+    // FLEURS number here, set slightly above Turbo because it was better in that measurement.
+
+    /// <summary>NEIF-Anpassung: the Turbo model of <see cref="WhisperTurbo"/>, run on the graphics card.</summary>
+    public static readonly LocalModelInfo WhisperTurboGpu = new()
+    {
+        Id = "whisper-large-v3-turbo-gpu",
+        DisplayName = "Whisper Large v3 Turbo (Grafikkarte)",
+        Engine = SpeechEngineKind.WhisperGpu,
+        Rating = new LocalModelRating(0.9, 0.73, "547 MB", "Grafikkarte mit Vulkan nötig. Kennt die Fachbegriffe aus den Eigennamen, rund 100 Sprachen."),
+        PageUrl = "https://huggingface.co/ggerganov/whisper.cpp",
+        Attribution = "OpenAI Whisper large-v3-turbo (MIT), im ggml-Format von whisper.cpp.",
+        DownloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        DownloadSize = 574_041_195,
+        DownloadChecksum = "sha256:394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        Files = [new ModelFile("ggml-large-v3-turbo-q5_0.bin", 574_041_195)],
+    };
+
+    /// <summary>NEIF-Anpassung: OpenAI Whisper large-v3 (MIT), 5-bit quantized, on the graphics card.</summary>
+    public static readonly LocalModelInfo WhisperLargeGpu = new()
+    {
+        Id = "whisper-large-v3-gpu",
+        DisplayName = "Whisper Large v3 (Grafikkarte)",
+        Engine = SpeechEngineKind.WhisperGpu,
+        Rating = new LocalModelRating(0.7, 0.76, "1,1 GB", "Grafikkarte mit Vulkan nötig. Kennt die Fachbegriffe aus den Eigennamen, rund 100 Sprachen."),
+        PageUrl = "https://huggingface.co/ggerganov/whisper.cpp",
+        Attribution = "OpenAI Whisper large-v3 (MIT), im ggml-Format von whisper.cpp.",
+        DownloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
+        DownloadSize = 1_081_140_203,
+        DownloadChecksum = "sha256:d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+        Files = [new ModelFile("ggml-large-v3-q5_0.bin", 1_081_140_203)],
+    };
+
+    public static readonly IReadOnlyList<LocalModelInfo> All = [Parakeet, WhisperSmall, WhisperTurbo, WhisperTurboGpu, WhisperLargeGpu];
 
     public static string RecommendedModelId => Parakeet.Id;
 

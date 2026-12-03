@@ -159,6 +159,12 @@
                             <CheckBox Style="{StaticResource ToggleSwitch}" Content="Enter in Claude Code" IsChecked="{Binding AutoEnterInClaudeCode, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource Desc}" Text="Nach dem Einfügen in Claude Code (Windows Terminal) wird automatisch Enter gedrückt. Tippen oder Klicken direkt nach dem Einfügen verhindert das Enter." />
 
+                            <!-- NEIF-Anpassung: context for the Whisper models on the graphics card. -->
+                            <TextBlock Text="Sprachkontext in Claude Code" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding SpeechContextClaudeCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=600}"
+                                     Tag="z. B. „Diktat an Claude Code, Programmierung in C# und .NET“" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Desc}" Text="Nur für die Whisper-Modelle auf der Grafikkarte: Sie bekommen deine Eigennamen und diesen Kontext als Hinweis. In anderen Apps gilt der Kontext der Textverbesserung." />
+
                             <CheckBox Style="{StaticResource ToggleSwitch}" Content="Zwischenablage danach wiederherstellen" IsChecked="{Binding RestoreClipboardAfterPaste, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource Desc}" Text="Was du vorher kopiert hattest, ist nach dem Einfügen wieder da. Der Verlauf der Windows-Zwischenablage (Win + V) übernimmt das Diktat nicht." />
 

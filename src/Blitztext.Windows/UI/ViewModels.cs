@@ -333,6 +333,13 @@ public sealed class SettingsViewModel : PageModel
         set => App.UpdateSettings(s => s.App.AutoEnterInClaudeCode = value);
     }
 
+    // NEIF-Anpassung: context for the Whisper models on the graphics card.
+    public string SpeechContextClaudeCode
+    {
+        get => App.Settings.SpeechContextClaudeCode;
+        set => App.UpdateSettings(s => s.App.SpeechContextClaudeCode = value ?? "");
+    }
+
     public bool StopClaudeSpeakWhileRecording
     {
         get => App.Settings.StopClaudeSpeakWhileRecording;

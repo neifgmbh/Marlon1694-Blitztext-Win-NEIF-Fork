@@ -181,6 +181,21 @@ public sealed class TranscriptPostProcessor
             var start = tokens[candidate.First].CoreStart;
             var end = tokens[candidate.Last].CoreEnd;
             var term = matcher.Terms[candidate.Match.Term];
+            // NEIF-Anpassung: terms that start or end with punctuation (".NET", "C#") matched only on their
+            // letters; the punctuation the recognizer already wrote around them was kept and the term's own
+            // added again ("..NET", "C##"). Take that punctuation into the replaced range instead.
+            var prefix = LeadingNonLetters(term);
+            if (prefix.Length > 0 && start >= prefix.Length
+                && string.Equals(text[(start - prefix.Length)..start], prefix, StringComparison.Ordinal))
+            {
+                start -= prefix.Length;
+            }
+            var suffix = TrailingNonLetters(term);
+            if (suffix.Length > 0 && end + suffix.Length <= text.Length
+                && string.Equals(text[end..(end + suffix.Length)], suffix, StringComparison.Ordinal))
+            {
+                end += suffix.Length;
+            }
             if (!string.Equals(text[start..end], term, StringComparison.Ordinal))
             {
                 edits.Add((start, end, term));
@@ -199,6 +214,22 @@ public sealed class TranscriptPostProcessor
         }
         result.Append(text, position, text.Length - position);
         return result.ToString();
+    }
+
+    // NEIF-Anpassung
+    private static string LeadingNonLetters(string term)
+    {
+        var length = 0;
+        while (length < term.Length && !char.IsLetterOrDigit(term[length])) length++;
+        return term[..length];
+    }
+
+    // NEIF-Anpassung
+    private static string TrailingNonLetters(string term)
+    {
+        var length = 0;
+        while (length < term.Length && !char.IsLetterOrDigit(term[term.Length - 1 - length])) length++;
+        return term[(term.Length - length)..];
     }
 
     /// <summary>
@@ -690,7 +721,8 @@ public sealed class TranscriptPostProcessor
         return trailing.Any(c => c is '.' or '!' or '?');
     }
 
-    private static readonly Regex SpaceBeforePunctuation = new(@"[ \t]+([,.])", RegexOptions.Compiled);
+    // NEIF-Anpassung: not before a dot that starts a word (".NET", ".gitignore") – only before real punctuation.
+    private static readonly Regex SpaceBeforePunctuation = new(@"[ \t]+([,.])(?![\p{L}\p{N}])", RegexOptions.Compiled);
     private static readonly Regex RepeatedCommas = new(",{2,}", RegexOptions.Compiled);
     private static readonly Regex LeadingPunctuation = new(@"^[,. \t]+", RegexOptions.Compiled);
     private static readonly Regex RepeatedSpaces = new(@"[ \t]{2,}", RegexOptions.Compiled);

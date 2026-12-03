@@ -122,6 +122,18 @@ public sealed class AppSettings
     /// <summary>A recording ends running "claude-speak" processes, so speech output is not dictated along.</summary>
     public bool StopClaudeSpeakWhileRecording { get; set; } = true;
 
+    // NEIF-Anpassung: prompt for the Whisper models on the graphics card.
+    /// <summary>
+    /// Context for the speech model when dictating into Claude Code; elsewhere the context of the
+    /// text improvement applies. Only the Whisper models on the graphics card use it.
+    /// </summary>
+    public string SpeechContextClaudeCode { get; set; } = "";
+    /// <summary>
+    /// The Whisper models on the graphics card listen for the dictation language instead of
+    /// detecting it (faster, but English speech then comes out German).
+    /// </summary>
+    public bool GpuWhisperUsesDictationLanguage { get; set; } = true;
+
     public const int DefaultCancelGestureMilliseconds = 1000;
     public const int MinCancelGestureMilliseconds = 200;
     public const int MaxCancelGestureMilliseconds = 10000;

@@ -22,3 +22,6 @@ models/
 .env
 .env.*
 *.local
+
+# NEIF-Anpassung: lokale Publish-Ausgaben
+publish-*/

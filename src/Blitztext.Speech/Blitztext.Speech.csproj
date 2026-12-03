@@ -11,6 +11,9 @@
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <!-- NEIF-Anpassung: whisper.cpp on the graphics card through Vulkan (MIT). Needs only the
+         graphics driver, no CUDA toolkit; about 60 MB instead of about 700 MB for CUDA with cuBLAS. -->
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
     <PackageReference Include="NAudio.Core" Version="2.2.1" />
     <PackageReference Include="Concentus" Version="2.2.2" />
     <PackageReference Include="Concentus.OggFile" Version="1.0.7" />

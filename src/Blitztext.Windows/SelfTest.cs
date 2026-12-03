@@ -57,7 +57,8 @@ public static class SelfTest
             await Check("microphones", false, Microphones);
             if (installModels)
             {
-                foreach (var model in LocalModelCatalog.All.Where(m => m != LocalModelCatalog.WhisperTurbo))
+                // NEIF-Anpassung: the GPU models need a graphics card, which CI runners do not have.
+                foreach (var model in LocalModelCatalog.All.Where(m => m != LocalModelCatalog.WhisperTurbo && m.Engine != SpeechEngineKind.WhisperGpu))
                 {
                     await Check($"install {model.Id}", true, () => InstallModel(state, model));
                 }
