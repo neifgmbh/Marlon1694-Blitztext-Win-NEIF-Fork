@@ -27,8 +27,17 @@ public interface ICodewordHost
     /// <summary>A failure that the pipeline works around (it says how), but that must show in the log.</summary>
     void LogError(string message);
 
-    /// <summary>A recording for <paramref name="session"/> began.</summary>
-    void Started(string session);
+    /// <summary>A recording for <paramref name="session"/> began; <paramref name="toneAlreadyPlayed"/> after <see cref="Starting"/>.</summary>
+    void Started(string session, bool toneAlreadyPlayed);
+
+    /// <summary>
+    /// Conversation: the user's voice was confirmed while still speaking; the recording for
+    /// <paramref name="session"/> follows at the segment's end. Time for the start tone.
+    /// </summary>
+    void Starting(string session);
+
+    /// <summary>After <see cref="Starting"/>, the finished segment did not start a recording after all.</summary>
+    void StartWithdrawn(string session);
 
     /// <summary>The recording is complete; deliver <paramref name="text"/> to <paramref name="session"/>.</summary>
     void Send(string session, string text);
@@ -122,6 +131,11 @@ public sealed class CodewordPipeline : IDisposable
     private long _lastLiveCheck;
     // Verdict of the last live check on the speech going on; null before the first.
     private bool? _liveOwn;
+    // The session the start tone was played for at a live confirmation, until its recording starts.
+    private string? _earlyStart;
+    private double _earlyStartSimilarity;
+    private long _earlyStartSample;
+    private double? _previousLiveSimilarity;
     private DateTime? _provisionalSince;
     private bool _restoreWindowIndicator;
     private TimeSpan _windowBonus;
@@ -154,6 +168,7 @@ public sealed class CodewordPipeline : IDisposable
             _speechOnset = _segmenter.Position;
             _lastLiveCheck = _segmenter.Position;
             _liveOwn = null;
+            _previousLiveSimilarity = null;
         }
         _speaking = speaking;
         if (speaking) CheckVoiceLive();
@@ -163,6 +178,13 @@ public sealed class CodewordPipeline : IDisposable
             Handle(piece);
         }
         if (!speaking) EndProvisional();
+        if (_earlyStart is { } announcedFor && _provisionalSince is null && _machine.Phase == CodewordPhase.Idle)
+        {
+            // The live check heard the user, the segment as a whole did not start a recording.
+            _earlyStart = null;
+            _host.Log($"Codeword: no recording for {announcedFor} after all (the finished segment was not taken).");
+            _host.StartWithdrawn(announcedFor);
+        }
         IndicateWhileRecording();
         Dispatch(_machine.OnTick(_segmenter.PositionSeconds, OwnSpeechOngoing));
         WatchConversation();
@@ -180,6 +202,12 @@ public sealed class CodewordPipeline : IDisposable
     public void Interrupt(string reason)
     {
         if (_machine.Phase == CodewordPhase.Recording) _host.Log($"Codeword: recording ends unsent, {reason}.");
+        if (_earlyStart is { } announced)
+        {
+            _earlyStart = null;
+            _host.StartWithdrawn(announced);
+        }
+        _provisionalSince = null;
         Dispatch(_machine.Abort());
         _recordedSpeech.Clear();
         _segmenter.Reset();
@@ -199,8 +227,22 @@ public sealed class CodewordPipeline : IDisposable
             return;
         }
         var required = Required(piece.Seconds);
-        if (similarity < required && piece.Seconds >= VoiceRegions.MinSplitSeconds && similarity >= VoiceRegions.MixedFloor
-            && SplitByVoice(piece, similarity) is { } parts)
+        if (_earlyStart is not null && _machine.Phase == CodewordPhase.Idle && similarity < required && piece.End > _earlyStartSample / (double)AudioClip.SampleRate)
+        {
+            // The live check heard the user in this segment already (barge-in, follow-up), the segment
+            // as a whole fails – the speech output's echo or a video mixed in. The live verdict holds:
+            // from just before the confirming window on, the segment is the user's.
+            var from = Math.Clamp((int)(_earlyStartSample - piece.StartSample), 0, piece.Samples.Length);
+            _host.Log($"Codeword: segment {piece.Start:F1}-{piece.End:F1} s ({similarity:F2} as a whole) taken from {(piece.StartSample + from) / (double)AudioClip.SampleRate:F1} s on, as the live check heard the user ({_earlyStartSimilarity:F2}).");
+            if (from >= AudioClip.SampleRate / 4) Judged(new SpeechPiece(piece.StartSample, piece.Samples[..from]), false, similarity, required);
+            if (_earlyStart is not null) Judged(new SpeechPiece(piece.StartSample + from, piece.Samples[from..]), true, _earlyStartSimilarity, required);
+            return;
+        }
+        // Long segments are checked window by window both ways: one that fails as a whole may hold
+        // the user's words, one that passes may hold another voice (speech output, a video) without
+        // a pause before or after him.
+        if (piece.Seconds >= VoiceRegions.MinSplitSeconds && similarity >= VoiceRegions.MixedFloor
+            && SplitByVoice(piece, similarity, similarity >= required) is { } parts)
         {
             foreach (var (part, partOwn, partSimilarity) in parts) Judged(part, partOwn, partSimilarity, Required(part.Seconds));
             return;
@@ -216,9 +258,10 @@ public sealed class CodewordPipeline : IDisposable
         ? VoiceMatch.RequiredWhileRecording(_options.VoiceThreshold, seconds)
         : VoiceMatch.RequiredSimilarity(_options.VoiceThreshold, seconds);
 
-    // A long segment that failed as a whole, checked window by window (see VoiceRegions): its own
-    // stretches as parts of their own, the rest as another voice. Null when no window is the user's.
-    private List<(SpeechPiece Part, bool Own, double Similarity)>? SplitByVoice(SpeechPiece piece, double wholeSimilarity)
+    // A long segment checked window by window (see VoiceRegions): its own stretches as parts of
+    // their own, the rest as another voice. Null when the segment is of one voice: no own window,
+    // or (when it passed as a whole) no stretch of another voice of at least MinOtherSeconds.
+    private List<(SpeechPiece Part, bool Own, double Similarity)>? SplitByVoice(SpeechPiece piece, double wholeSimilarity, bool wholeOwn)
     {
         var windowSamples = (int)(VoiceRegions.WindowSeconds * AudioClip.SampleRate);
         var windows = new List<(double Start, double End, double Similarity)>();
@@ -238,6 +281,7 @@ public sealed class CodewordPipeline : IDisposable
         }
         var regions = VoiceRegions.Split(piece.Start, piece.End, windows, Required(VoiceRegions.WindowSeconds));
         if (!regions.Any(r => r.Own)) return null;
+        if (wholeOwn && !regions.Any(r => !r.Own && r.End - r.Start >= VoiceRegions.MinOtherSeconds)) return null;
         _host.Log($"Codeword: segment {piece.Start:F1}-{piece.End:F1} s ({wholeSimilarity:F2} as a whole) split by voice: "
             + string.Join(", ", regions.Select(r => $"{r.Start:F1}-{r.End:F1} {(r.Own ? "own" : "other")} {r.Similarity:F2}")) + ".");
         return regions
@@ -329,7 +373,7 @@ public sealed class CodewordPipeline : IDisposable
             _host.Log($"Codeword: own voice during the conversation with {opening.Session}, but no words recognized; no recording.");
             return;
         }
-        if (opening.Kind == ConversationKind.BargeIn)
+        if (opening.Kind == ConversationKind.BargeIn && _earlyStart != opening.Session)
         {
             _host.Log($"Codeword: barge-in, own voice while {opening.Session} speaks: interrupting the speech output.");
             _host.InterruptSpeech(opening.Session);
@@ -359,7 +403,7 @@ public sealed class CodewordPipeline : IDisposable
     // until then the bars twitch grey and the countdown stays.
     private void CheckVoiceLive()
     {
-        var watching = _machine.Phase == CodewordPhase.Recording || _window is { Kind: ConversationKind.FollowUp };
+        var watching = _machine.Phase == CodewordPhase.Recording || _window is { Kind: ConversationKind.FollowUp or ConversationKind.BargeIn };
         if (!watching) return;
         var step = (long)(VoiceRegions.StepSeconds * AudioClip.SampleRate);
         var spoken = _segmenter.Position - _speechOnset;
@@ -377,16 +421,35 @@ public sealed class CodewordPipeline : IDisposable
             return;
         }
         var seconds = length / (double)AudioClip.SampleRate;
-        var own = similarity >= (_machine.Phase == CodewordPhase.Recording
-            ? VoiceMatch.RequiredWhileRecording(_options.VoiceThreshold, seconds)
-            : VoiceMatch.RequiredSimilarity(_options.VoiceThreshold, seconds));
+        var bargeIn = _machine.Phase == CodewordPhase.Idle && _window is { Kind: ConversationKind.BargeIn };
+        var own = bargeIn
+            ? Conversation.IsBargeIn(similarity, _previousLiveSimilarity)
+            : similarity >= (_machine.Phase == CodewordPhase.Recording
+                ? VoiceMatch.RequiredWhileRecording(_options.VoiceThreshold, seconds)
+                : VoiceMatch.RequiredSimilarity(_options.VoiceThreshold, seconds));
+        _previousLiveSimilarity = similarity;
         _liveOwn = own;
         _host.SegmentJudged(own);
-        if (own && _machine.Phase == CodewordPhase.Idle && _window is { Kind: ConversationKind.FollowUp } window && _provisionalSince is null)
+        if (own && _machine.Phase == CodewordPhase.Idle && _window is { Kind: ConversationKind.FollowUp or ConversationKind.BargeIn } window && _provisionalSince is null)
         {
-            // Shown as recording from now; the recording itself starts with the segment's end.
+            // The user's voice is confirmed: the start tone and the pill now, not at the segment's
+            // end – a late tone sounded like "only now it begins" although the speech was being
+            // recorded already. The recording itself starts with the segment's end.
             _provisionalSince = _host.UtcNow;
-            _host.Log($"Codeword: own voice heard in the follow-up window of {window.Session} (live similarity {similarity:F2}), shown as recording.");
+            _earlyStart = window.Session;
+            _earlyStartSimilarity = similarity;
+            // The recording reaches back to just before the window that heard the user (pre-roll).
+            _earlyStartSample = _segmenter.Position - length - (long)(0.3 * AudioClip.SampleRate);
+            if (window.Kind == ConversationKind.BargeIn)
+            {
+                _host.Log($"Codeword: barge-in, own voice while {window.Session} speaks (live similarity {similarity:F2}): interrupting the speech output.");
+                _host.InterruptSpeech(window.Session);
+            }
+            else
+            {
+                _host.Log($"Codeword: own voice heard in the follow-up window of {window.Session} (live similarity {similarity:F2}), shown as recording.");
+            }
+            _host.Starting(window.Session);
             _host.Indicate(CodewordIndicator.Recording(window.Session));
         }
     }
@@ -550,8 +613,11 @@ public sealed class CodewordPipeline : IDisposable
         switch (action)
         {
             case CodewordAction.Started started:
-                _host.Log($"Codeword: recognized, recording for session {started.Session} (reason: {started.Reason}; {started.Detail}).");
-                _host.Started(started.Session);
+                var announced = _earlyStart == started.Session;
+                _earlyStart = null;
+                _host.Log($"Codeword: recognized, recording for session {started.Session} (reason: {started.Reason}; {started.Detail}); "
+                    + $"closing word in this first segment: {(_machine.PendingClosingWord == ClosingWord.None ? "no" : $"yes ({_machine.PendingClosingWord}), waiting for silence")}.");
+                _host.Started(started.Session, toneAlreadyPlayed: announced);
                 break;
             case CodewordAction.NoTarget noTarget:
                 _host.Rejected($"Codewort erkannt, aber keine Ziel-Session: {noTarget.Detail}.");

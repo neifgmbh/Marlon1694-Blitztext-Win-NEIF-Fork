@@ -135,6 +135,9 @@ public static class VoiceRegions
     /// </summary>
     public const double MixedFloor = 0.15;
 
+    /// <summary>A segment that passes as a whole is only split off a stretch of another voice at least this long.</summary>
+    public const double MinOtherSeconds = 1.0;
+
     /// <summary>Own stretches are widened by this much on both sides, so no word is cut at their edge.</summary>
     public const double Margin = 0.25;
 

@@ -33,6 +33,22 @@ public static class Conversation
     /// <summary>"Speaking" older than this is a leftover (claude-speak ended without saying so), not speech.</summary>
     public static readonly TimeSpan SpeakingStaleAfter = TimeSpan.FromMinutes(2);
 
+    // Barge-in is decided on the live windows (1.5 s every 0.5 s) while claude-speak speaks through
+    // the speakers. Its echo alone scored -0.03 to 0.18 in the live log; other voices alone up to 0.27
+    // on such windows; the user talking over it 0.30 (whole segment) – a mix like the overlap test,
+    // where windows of the user with a voice half as loud had a median of 0.23 and 0.46 at 90 %.
+    // One window at BargeInSureThreshold, or two in a row at BargeInThreshold, interrupt: the second
+    // keeps a single stray echo window above 0.27 from interrupting, at the cost of half a second.
+
+    /// <summary>While claude-speak speaks: two live windows in a row at least this similar interrupt it.</summary>
+    public const double BargeInThreshold = 0.28;
+
+    /// <summary>While claude-speak speaks: one live window at least this similar interrupts it at once.</summary>
+    public const double BargeInSureThreshold = 0.40;
+
+    /// <summary>Whether the latest live window (with the one before, null when there is none) is the user talking into the speech output.</summary>
+    public static bool IsBargeIn(double similarity, double? previousSimilarity) =>
+        similarity >= BargeInSureThreshold || similarity >= BargeInThreshold && previousSimilarity >= BargeInThreshold;
     public const int DefaultFollowUpSeconds = 30;
     public const int MaxFollowUpSeconds = 600;
 

@@ -793,3 +793,39 @@ public class CodewordClosingFormulaTests
         Assert.Equal(new CodewordAction.Send("V7", "Bitte prüfe den Build."), machine.OnTick(8.5, false));
     }
 }
+public class CodewordStartSegmentTests
+{
+    [Theory]
+    [InlineData("Ja, mach das so, Ufer", "Ja, mach das so")]
+    [InlineData("Ja, mach das so. Over.", "Ja, mach das so.")]
+    [InlineData("Ja, mach das so, Over, ich bin fertig.", "Ja, mach das so")]
+    public void AConversationStartSegmentMayAlreadyEndTheDictation(string text, string sent)
+    {
+        var machine = new CodewordStateMachine();
+        machine.StartWithoutCodeword(1, 4, "V7", text, CodewordTargetReason.FollowUp, "");
+        Assert.Equal(ClosingWord.Send, machine.PendingClosingWord);
+        Assert.Equal(CodewordAction.None, machine.OnTick(4.5, false));
+        Assert.Equal(new CodewordAction.Send("V7", sent), machine.OnTick(5, false));
+    }
+
+    [Fact]
+    public void ACodewordStartSegmentMayAlreadyEndTheDictation()
+    {
+        var machine = new CodewordStateMachine();
+        Assert.IsType<CodewordAction.Started>(machine.OnIdleSegment(1, 4, "Computer Fau Sieben, schreib die Tests Ufer", ["V7"], null));
+        Assert.Equal(new CodewordAction.Send("V7", "schreib die Tests"), machine.OnTick(5, false));
+    }
+}
+public class BargeInTests
+{
+    [Theory]
+    [InlineData(0.45, null, true)]
+    [InlineData(0.40, null, true)]
+    [InlineData(0.30, null, false)]
+    [InlineData(0.30, 0.29, true)]
+    [InlineData(0.30, 0.20, false)]
+    [InlineData(0.18, 0.18, false)]
+    [InlineData(0.27, 0.27, false)]
+    public void BargeInNeedsOneSureOrTwoLikelyWindows(double similarity, double? previous, bool bargeIn) =>
+        Assert.Equal(bargeIn, Conversation.IsBargeIn(similarity, previous));
+}

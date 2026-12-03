@@ -269,11 +269,23 @@ public sealed class CodewordListener : IDisposable, ICodewordHost
 
     void ICodewordHost.LogError(string message) => Log.Error(message);
 
-    public void Started(string session)
+    public void Started(string session, bool toneAlreadyPlayed)
+    {
+        ClaudeSpeakHold.Hold(ClaudeSpeakHold.Codeword);
+        if (!toneAlreadyPlayed) CodewordTones.Play(CodewordTone.Started);
+        SetStatus($"Aufnahme für {session} – „Over“ sendet, „Abbrechen“ verwirft.");
+    }
+
+    public void Starting(string session)
     {
         ClaudeSpeakHold.Hold(ClaudeSpeakHold.Codeword);
         CodewordTones.Play(CodewordTone.Started);
-        SetStatus($"Aufnahme für {session} – „Over“ sendet, „Abbrechen“ verwirft.");
+    }
+
+    public void StartWithdrawn(string session)
+    {
+        ClaudeSpeakHold.Release(ClaudeSpeakHold.Codeword);
+        SetStatus($"Kein Diktat für {session}: die Stimme war am Ende doch nicht deine.");
     }
 
     public void Send(string session, string text)
@@ -362,7 +374,9 @@ public sealed class CodewordListener : IDisposable, ICodewordHost
         public string? TriggerBlockedReason() => T.TriggerBlockedReason();
         public void Log(string message) => T.Log(message);
         public void LogError(string message) => T.LogError(message);
-        public void Started(string session) => T.Started(session);
+        public void Started(string session, bool toneAlreadyPlayed) => T.Started(session, toneAlreadyPlayed);
+        public void Starting(string session) => T.Starting(session);
+        public void StartWithdrawn(string session) => T.StartWithdrawn(session);
         public void Send(string session, string text) => T.Send(session, text);
         public void Cancelled(string session, CodewordCancelReason reason) => T.Cancelled(session, reason);
         public void Rejected(string message) => T.Rejected(message);
