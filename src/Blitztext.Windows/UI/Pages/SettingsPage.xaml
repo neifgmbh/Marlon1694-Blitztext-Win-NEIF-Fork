@@ -150,7 +150,7 @@
                             <TextBlock Style="{StaticResource Desc}" Text="Podcast, Musik oder Video sind stumm, solange Blitztext aufnimmt, und danach sofort wieder zu hören. Gilt für alle aktiven Ausgabegeräte, nicht nur das Standardgerät." />
 
                             <!-- NEIF-Anpassung: cancel gesture, auto-Enter in Claude Code, stop claude-speak. -->
-                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Sprachausgabe (claude-speak) beenden" IsChecked="{Binding StopClaudeSpeakWhileRecording, Mode=TwoWay}" />
+                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Sprachausgabe (claude-speak) pausieren" IsChecked="{Binding StopClaudeSpeakWhileRecording, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource Desc}" Text="Beim Start einer Aufnahme werden laufende claude-speak-Prozesse beendet, damit die Sprachausgabe nicht mitdiktiert wird." />
 
                             <CheckBox Style="{StaticResource ToggleSwitch}" Content="Abbrechen durch Halten" IsChecked="{Binding CancelGestureEnabled, Mode=TwoWay}" />

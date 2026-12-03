@@ -372,13 +372,18 @@ public sealed partial class AppState : ObservableObject
             if (ActiveWorkflow is { IsRecording: true } && ActiveWorkflow != workflow) return;
             _mute?.Cancel();
             _audioMuter.RestoreIfNeeded();
+            // NEIF-Anpassung
+            ClaudeSpeakHold.Release();
         };
         ActiveWorkflow = workflow;
         workflow.Start(requestedAt == 0 ? Stopwatch.GetTimestamp() : requestedAt);
         ReadActiveField();
 
-        // NEIF-Anpassung: also ends running claude-speak speech output, independent of muting.
-        if ((Settings.MuteOutputWhileRecording || Settings.StopClaudeSpeakWhileRecording) && workflow.IsRecording)
+        // NEIF-Anpassung: pausing claude-speak costs nothing if the recording is cancelled right away
+        // (it just goes on), so unlike muting it starts at once – no speech reaches the microphone.
+        if (Settings.StopClaudeSpeakWhileRecording && workflow.IsRecording) ClaudeSpeakHold.Hold();
+
+        if (Settings.MuteOutputWhileRecording && workflow.IsRecording)
         {
             // A short delay: Strg+Win+→ (desktops) cancels within a moment and should not cut the sound.
             _mute?.Cancel();
@@ -387,8 +392,7 @@ public sealed partial class AppState : ObservableObject
             _ = Task.Delay(220, mute.Token).ContinueWith(t =>
             {
                 if (t.IsCanceled || ActiveWorkflow != workflow || !workflow.IsRecording) return;
-                if (Settings.MuteOutputWhileRecording) _audioMuter.Mute();
-                if (Settings.StopClaudeSpeakWhileRecording) ClaudeSpeakStopper.StopAllInBackground();
+                _audioMuter.Mute();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
         Page = source == WorkflowLaunchSource.Manual ? PopoverPage.Workflow : PopoverPage.Main;
@@ -435,6 +439,7 @@ public sealed partial class AppState : ObservableObject
         AbandonCancelGesture("the dictation was reset");
         ActiveWorkflow?.Reset();
         _audioMuter.RestoreIfNeeded();
+        ClaudeSpeakHold.Release(); // NEIF-Anpassung
         ActiveWorkflow = null;
         _activePasteTarget = null;
         _activeLaunchSource = WorkflowLaunchSource.Manual;
@@ -466,6 +471,7 @@ public sealed partial class AppState : ObservableObject
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         _mute?.Cancel();
         _audioMuter.RestoreIfNeeded();
+        ClaudeSpeakHold.Release(); // NEIF-Anpassung
         // NEIF-Anpassung
         AbandonCancelGesture("Blitztext quits");
         ActiveWorkflow?.Reset();
@@ -530,6 +536,7 @@ public sealed partial class AppState : ObservableObject
         {
             _mute?.Cancel();
             _audioMuter.RestoreIfNeeded();
+            ClaudeSpeakHold.Release(); // NEIF-Anpassung
         }
         OnPropertyChanged(nameof(CurrentPhase));
 
