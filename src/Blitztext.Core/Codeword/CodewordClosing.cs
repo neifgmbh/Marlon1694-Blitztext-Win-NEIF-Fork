@@ -9,7 +9,10 @@ namespace Blitztext.Core.Codeword;
 //   "absenden" only when set apart: alone in the segment or after a comma, full stop or dash,
 //   and not as a question – "Herr Ober" or "das senden" in a sentence stays text;
 // - "oder", "aber" and "über" end it only when they are the whole segment: they close or carry
-//   countless ordinary sentences (", oder?"; "über" was taken as "Over" in a live test).
+//   countless ordinary sentences (", oder?"; "über" was taken as "Over" in a live test);
+// - "Uhu" (3.5 from "Over", heard for it in a live test) likewise only as the whole segment;
+// - "Ab damit" as a closing phrase of its own (user's choice): only set apart or as the whole
+//   segment, not as a question – "Weg ab damit" or "Soll ich ab damit?" stays text.
 // Glued to the word before ("fertigover") is not read: "Pullover" and "Hangover" are words.
 // The user tends to add a few words: "…, Over, ich bin fertig." (heard as "Ufer, ich bin fertig"). A closing
 // word set apart and followed by a phrase from a short list ends the dictation too, and both go;
@@ -36,11 +39,40 @@ public static partial class CodewordParser
     /// <summary>Close to "Over", but ordinary sentence ends: only as the whole segment.</summary>
     private static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal) { "oder", "aber", "über", "ueber", "uber" };
 
+    /// <summary>Heard for "Over" but too far for <see cref="ClosingScore"/>: only as the whole segment.</summary>
+    private static readonly HashSet<string> AloneSendWords = new(StringComparer.Ordinal) { "uhu" };
+
     /// <summary>How far <paramref name="word"/> sounds from "Over": phonetics distance plus half the closest spelling distance.</summary>
     public static double ClosingScore(string word)
     {
         var lower = word.ToLowerInvariant();
         return Levenshtein(ColognePhonetics.Encode(lower), SendCode) + 0.5 * SendSpellings.Min(spelling => Levenshtein(lower, spelling));
+    }
+
+    // The cancel word, heard as loosely: "abrechen", "Abbruch", "Kanzel" for "cancel"; split as
+    // "ab brechen" / "aber brechen". "abrechnen" and "Abrechnung" are everyday words at a company
+    // and sound close (1.5): words starting with "abrechn" / "abgerechn" never cancel.
+    private static readonly string[] CancelSpellings = ["abbrechen", "abbruch", "cancel"];
+    private static readonly string[] CancelCodes = CancelSpellings.Select(ColognePhonetics.Encode).ToArray();
+    private static readonly string[] NeverCancelPrefixes = ["abrechn", "abgerechn", "verrechn"];
+    private static readonly HashSet<string> SplitCancelFirst = new(StringComparer.Ordinal) { "ab", "abb", "aber", "app", "ap" };
+
+    /// <summary>How far <paramref name="word"/> sounds from a cancel word (see <see cref="ClosingScore"/>); infinite for words that never cancel.</summary>
+    public static double CancelScore(string word)
+    {
+        var lower = word.ToLowerInvariant();
+        if (lower.Length < 4 || lower.Length > 12 || NeverCancelPrefixes.Any(p => lower.StartsWith(p, StringComparison.Ordinal))) return double.PositiveInfinity;
+        var code = ColognePhonetics.Encode(lower);
+        return CancelSpellings.Select((spelling, i) => Levenshtein(code, CancelCodes[i]) + 0.5 * Levenshtein(lower, spelling)).Min();
+    }
+
+    // The closing kind a single word sounds like, and how far it is; None when neither comes within MaxClosingScore.
+    private static (ClosingWord Kind, double Score) NearestClosing(string word)
+    {
+        var send = word.Length is >= 2 and <= 6 && !CommonWords.Contains(word) ? ClosingScore(word) : double.PositiveInfinity;
+        var cancel = CancelScore(word);
+        if (Math.Min(send, cancel) > MaxClosingScore) return (ClosingWord.None, Math.Min(send, cancel));
+        return cancel < send ? (ClosingWord.Cancel, cancel) : (ClosingWord.Send, send);
     }
 
     /// <summary>
@@ -79,11 +111,29 @@ public static partial class CodewordParser
             var at = words.Count - tail.Length - 1;
             if (at < 0 || !Matches(words, at + 1, tail)) continue;
             var closing = words[at];
-            if (CommonWords.Contains(closing.Word) || CancelWords.Contains(closing.Word)) continue;
-            if (closing.Word.Length is < 2 or > 6 || ClosingScore(closing.Word) > MaxClosingScore) continue;
+            var kind = CancelWords.Contains(closing.Word) ? ClosingWord.Cancel : NearestClosing(closing.Word).Kind;
+            if (kind == ClosingWord.None) continue;
             if (!SetApart(text, closing) || IsQuestion(text, last)) continue;
             cut = closing.Start;
+            return kind;
+        }
+        // "Ab damit" (also written as one word): set apart or alone, see the file comment.
+        if (last.Word == "abdamit" && (words.Count == 1 || SetApart(text, last)) && !IsQuestion(text, last))
+        {
+            cut = last.Start;
             return ClosingWord.Send;
+        }
+        if (words.Count >= 2 && last.Word == "damit" && words[^2].Word == "ab"
+            && (words.Count == 2 || SetApart(text, words[^2])) && !IsQuestion(text, last))
+        {
+            cut = words[^2].Start;
+            return ClosingWord.Send;
+        }
+        // "ab brechen", "aber brechen": the cancel word in two pieces.
+        if (words.Count >= 2 && last.Word == "brechen" && SplitCancelFirst.Contains(words[^2].Word) && !IsQuestion(text, last))
+        {
+            cut = words[^2].Start;
+            return ClosingWord.Cancel;
         }
         return ClassifyLastWord(words, text);
     }
@@ -101,18 +151,21 @@ public static partial class CodewordParser
     private static ClosingWord ClassifyLastWord(List<Token> words, string text)
     {
         var last = words[^1];
+        // A question ("Soll ich abbrechen?") asks, it does not end anything.
+        if (IsQuestion(text, last)) return ClosingWord.None;
         if (CancelWords.Contains(last.Word)) return ClosingWord.Cancel;
         if (SendWords.Contains(last.Word) || SendSpellings.Contains(last.Word)) return ClosingWord.Send;
 
         var alone = words.Count == 1;
-        if (CommonWords.Contains(last.Word)) return alone ? ClosingWord.Send : ClosingWord.None;
-        // Very close forms ("Ufer", "Ofer", "Ova") count as the last word even without a comma before
-        // them: the recognizer sets punctuation unreliably, and the segment ends in a pause anyway.
-        if (last.Word.Length is >= 2 and <= 6 && ClosingScore(last.Word) <= MaxCloseClosingScore && !IsQuestion(text, last)) return ClosingWord.Send;
+        if (CommonWords.Contains(last.Word) || AloneSendWords.Contains(last.Word)) return alone ? ClosingWord.Send : ClosingWord.None;
+        // Very close forms ("Ufer", "Ofer", "Ova"; "abrechen", "Kanzel") count as the last word even
+        // without a comma before them: the recognizer sets punctuation unreliably, and the segment
+        // ends in a pause anyway. Farther ones ("Uwe", "Opa"; "Abruf") only set apart.
+        var (nearest, score) = NearestClosing(last.Word);
+        if (nearest != ClosingWord.None && score <= MaxCloseClosingScore) return nearest;
         if (!alone && !SetApart(text, last)) return ClosingWord.None;
-        if (IsQuestion(text, last)) return ClosingWord.None;
         if (SendVerbs.Contains(last.Word)) return ClosingWord.Send;
-        return last.Word.Length is >= 2 and <= 6 && ClosingScore(last.Word) <= MaxClosingScore ? ClosingWord.Send : ClosingWord.None;
+        return nearest;
     }
 
     // A comma, full stop, colon, semicolon or dash (a pause in the recognizer's writing) before the word.
@@ -138,9 +191,11 @@ public static partial class CodewordParser
         var words = Tokenize(text);
         if (words.Count == 0 || SplitClosingWord(text).Word != ClosingWord.None) return null;
         var last = words[^1];
-        var score = ClosingScore(last.Word);
+        var send = ClosingScore(last.Word);
+        var cancel = CancelScore(last.Word);
+        var (score, target) = cancel < send ? (cancel, "Abbrechen") : (send, "Over");
         if (score > DiagnosticClosingScore) return null;
         var place = words.Count == 1 ? "alone" : SetApart(text!, last) ? "set apart" : "inside the sentence";
-        return $"last word \"{last.Original}\" is {score:F1} from \"Over\" ({place}{(IsQuestion(text!, last) ? ", question" : "")})";
+        return $"last word \"{last.Original}\" is {score:F1} from \"{target}\" ({place}{(IsQuestion(text!, last) ? ", question" : "")})";
     }
 }

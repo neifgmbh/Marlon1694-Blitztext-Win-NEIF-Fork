@@ -167,6 +167,8 @@ public sealed partial class AppState
         var language = string.IsNullOrWhiteSpace(TranscriptionSettings.Language) ? "auto" : TranscriptionSettings.Language;
         // The codeword and closing words as vocabulary, so they come out spelled the way the parser reads them.
         var hints = new SpeechHints([.. TextImprovementSettings.ProtectedTerms, .. CodewordParser.Vocabulary], context, language);
+        // NEIF-Anpassung: set here too — otherwise only a hotkey dictation sets it, and after a start codeword dictations were not kept.
+        Transcription.KeepRecordingsDirectory = KeepRecordingsDirectory();
         try
         {
             return Transcription.TranscribeAsync(samples, modelId, hints: hints, keepRecording: isDictation).GetAwaiter().GetResult();

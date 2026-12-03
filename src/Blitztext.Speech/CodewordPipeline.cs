@@ -136,6 +136,7 @@ public sealed class CodewordPipeline : IDisposable
     private double _earlyStartSimilarity;
     private long _earlyStartSample;
     private double? _previousLiveSimilarity;
+    private readonly ClosingClock _closingClock;
     private DateTime? _provisionalSince;
     private bool _restoreWindowIndicator;
     private TimeSpan _windowBonus;
@@ -153,6 +154,7 @@ public sealed class CodewordPipeline : IDisposable
         _options = options;
         _host = host;
         _machine = new CodewordStateMachine(options.Timings);
+        _closingClock = new ClosingClock(TimeSpan.FromSeconds(options.Timings.ClosingSilenceSeconds));
     }
 
     public CodewordPhase Phase => _machine.Phase;
@@ -185,8 +187,15 @@ public sealed class CodewordPipeline : IDisposable
             _host.Log($"Codeword: no recording for {announcedFor} after all (the finished segment was not taken).");
             _host.StartWithdrawn(announcedFor);
         }
+        UpdateClosingClock();
         IndicateWhileRecording();
-        Dispatch(_machine.OnTick(_segmenter.PositionSeconds, OwnSpeechOngoing));
+        // The closing silence also passes on the clock: after a recognition the queued audio is
+        // fed in a burst, and the stream's second would be over before the bar on the pill could
+        // show it. So "Over" and "Abbrechen" wait a real second after they were recognized.
+        if (_machine.PendingClosingWord == ClosingWord.None || ClosingClockRemaining() <= TimeSpan.Zero)
+        {
+            Dispatch(_machine.OnTick(_segmenter.PositionSeconds, OwnSpeechOngoing));
+        }
         WatchConversation();
     }
 
@@ -254,6 +263,17 @@ public sealed class CodewordPipeline : IDisposable
     // back the closing word, so speech the live check found to be another voice does not count.
     private bool OwnSpeechOngoing => _segmenter.SpeechOngoing && _liveOwn != false;
 
+    // Starts the clock for a closing word when it is recognized (and again while the user speaks on
+    // without a new segment yet); see Feed.
+    private void UpdateClosingClock()
+    {
+        var pending = _machine.PendingClosingWord;
+        _closingClock.Update(_machine.Phase == CodewordPhase.Recording && pending != ClosingWord.None ? (_segmentsTaken, pending) : null,
+            OwnSpeechOngoing, _host.UtcNow);
+    }
+
+    private TimeSpan ClosingClockRemaining() => _closingClock.Remaining(_host.UtcNow);
+
     private double Required(double seconds) => _machine.Phase == CodewordPhase.Recording
         ? VoiceMatch.RequiredWhileRecording(_options.VoiceThreshold, seconds)
         : VoiceMatch.RequiredSimilarity(_options.VoiceThreshold, seconds);
@@ -314,7 +334,8 @@ public sealed class CodewordPipeline : IDisposable
             return;
         }
         var now = _segmenter.PositionSeconds;
-        var state = CodewordIndicator.WhileRecording(_machine.Session!, _machine.PendingClosingWord, _machine.ClosingRemaining(now), OwnSpeechOngoing);
+        var state = CodewordIndicator.WhileRecording(_machine.Session!, _machine.PendingClosingWord,
+            _machine.PendingClosingWord == ClosingWord.None ? null : ClosingClockRemaining(), OwnSpeechOngoing);
         var key = (state.Kind, _segmentsTaken);
         if (_indicated == key) return;
         _indicated = key;

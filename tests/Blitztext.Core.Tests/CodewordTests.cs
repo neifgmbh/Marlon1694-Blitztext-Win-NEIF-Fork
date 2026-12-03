@@ -759,6 +759,16 @@ public class CodewordClosingFormulaTests
     [InlineData("Dann musst du den Code anpassen Ufer", "Dann musst du den Code anpassen")]
     [InlineData("Dann musst du den Code anpassen Ofer.", "Dann musst du den Code anpassen")]
     [InlineData("Dann musst du den Code anpassen ova", "Dann musst du den Code anpassen")]
+    // From the log of 20:10: "Over" heard as "Ufo" and "Uhu"; "Ab damit" as a closing phrase of its own.
+    [InlineData("Ufo.", "")]
+    [InlineData("Mach das so, Ufo.", "Mach das so")]
+    [InlineData("Uhu.", "")]
+    [InlineData("Ab damit.", "")]
+    [InlineData("Abdamit", "")]
+    [InlineData("Mach das so. Ab damit.", "Mach das so.")]
+    [InlineData("Mach das so, ab damit", "Mach das so")]
+    [InlineData("Absenden.", "")]
+    [InlineData("Mach das so. Absenden.", "Mach das so.")]
     public void TheClosingFormulaSendsAndLeavesOnlyTheDictation(string text, string before)
     {
         var (word, rest) = CodewordParser.SplitClosingWord(text);
@@ -780,6 +790,12 @@ public class CodewordClosingFormulaTests
     [InlineData("Das passt so, oder, ja.")]
     [InlineData("Das ist das Ende.")]
     [InlineData("Sag Uwe danke")]
+    [InlineData("Wir haben einen Uhu")]
+    [InlineData("Ich sah ein Ufo am Himmel")]
+    [InlineData("Die alten Akten, weg ab damit")]
+    [InlineData("Soll ich ab damit?")]
+    [InlineData("Soll ich die Mail absenden")]
+    [InlineData("Du kannst die Mail absenden?")]
     public void OrdinarySentencesStayText(string text) =>
         Assert.Equal(ClosingWord.None, CodewordParser.SplitClosingWord(text).Word);
 
@@ -828,4 +844,92 @@ public class BargeInTests
     [InlineData(0.27, 0.27, false)]
     public void BargeInNeedsOneSureOrTwoLikelyWindows(double similarity, double? previous, bool bargeIn) =>
         Assert.Equal(bargeIn, Conversation.IsBargeIn(similarity, previous));
+}
+public class CodewordCancelTests
+{
+    [Theory]
+    [InlineData("Das war Quatsch abbrechen", "Das war Quatsch")]
+    [InlineData("Das war Quatsch abrechen", "Das war Quatsch")]
+    [InlineData("Das war Quatsch. Abbruch.", "Das war Quatsch.")]
+    [InlineData("Das war Quatsch, ab brechen.", "Das war Quatsch")]
+    [InlineData("Das war Quatsch aber brechen", "Das war Quatsch")]
+    [InlineData("Das war Quatsch cancel", "Das war Quatsch")]
+    [InlineData("Das war Quatsch Kanzel", "Das war Quatsch")]
+    [InlineData("Das war Quatsch. Abruf.", "Das war Quatsch.")]
+    [InlineData("Abrechen.", "")]
+    [InlineData("Das war Quatsch, abbrechen, ich bin fertig.", "Das war Quatsch")]
+    [InlineData("Abbruch, fertig.", "")]
+    public void TheCancelWordIsHeardLoosely(string text, string before)
+    {
+        var (word, rest) = CodewordParser.SplitClosingWord(text);
+        Assert.Equal(ClosingWord.Cancel, word);
+        Assert.Equal(before, rest);
+    }
+
+    [Theory]
+    [InlineData("Bitte die Spesen abrechnen")]
+    [InlineData("Wo ist die Abrechnung")]
+    [InlineData("Das wird später abgerechnet.")]
+    [InlineData("Das muss ich noch verrechnen.")]
+    [InlineData("Ich warte auf den Abruf")]
+    [InlineData("Das war ein Umbruch")]
+    [InlineData("Soll ich abbrechen?")]
+    public void EverydayWordsDoNotCancel(string text) =>
+        Assert.NotEqual(ClosingWord.Cancel, CodewordParser.SplitClosingWord(text).Word);
+
+    [Fact]
+    public void ANearMissOfTheCancelWordIsLogged() =>
+        Assert.Contains("\"Abbrechen\"", CodewordParser.DescribeClosingNearMiss("Ich warte auf den Abruf")!);
+}
+public class ClosingClockTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 3, 19, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void TheSecondRunsFromTheRecognitionOn()
+    {
+        var clock = new ClosingClock(TimeSpan.FromSeconds(1));
+        Assert.Equal(TimeSpan.Zero, clock.Remaining(T0));
+        clock.Update((3, ClosingWord.Cancel), false, T0);
+        // Fed in a burst: the same pending word again does not restart it.
+        clock.Update((3, ClosingWord.Cancel), false, T0.AddSeconds(0.4));
+        Assert.Equal(TimeSpan.FromSeconds(0.6), clock.Remaining(T0.AddSeconds(0.4)));
+        Assert.Equal(TimeSpan.Zero, clock.Remaining(T0.AddSeconds(1.2)));
+    }
+
+    [Fact]
+    public void SpeakingOnOrANewClosingWordRestartsIt()
+    {
+        var clock = new ClosingClock(TimeSpan.FromSeconds(1));
+        clock.Update((3, ClosingWord.Cancel), false, T0);
+        clock.Update((3, ClosingWord.Cancel), true, T0.AddSeconds(0.5));
+        Assert.Equal(TimeSpan.FromSeconds(1), clock.Remaining(T0.AddSeconds(0.5)));
+        clock.Update((4, ClosingWord.Send), false, T0.AddSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(0.5), clock.Remaining(T0.AddSeconds(2.5)));
+        clock.Update(null, false, T0.AddSeconds(3));
+        Assert.Equal(TimeSpan.Zero, clock.Remaining(T0.AddSeconds(3)));
+    }
+
+    [Fact]
+    public void ACancelShowsARedBarThenAbgebrochen()
+    {
+        var closing = CodewordIndicator.WhileRecording("V7", ClosingWord.Cancel, TimeSpan.FromSeconds(1), speechOngoing: false);
+        Assert.Equal((CodewordIndicatorKind.Closing, false, TimeSpan.FromSeconds(1)), (closing.Kind, closing.CloseSends, closing.Countdown!.Value));
+        Assert.Equal(CodewordIndicatorKind.Recording, CodewordIndicator.WhileRecording("V7", ClosingWord.Cancel, TimeSpan.FromSeconds(1), speechOngoing: true).Kind);
+        Assert.Equal("Abgebrochen", CodewordIndicator.Cancelled(CodewordCancelReason.ClosingWord).Text);
+    }
+
+    [Fact]
+    public void CancelWaitsForItsSilenceLikeOver()
+    {
+        var machine = new CodewordStateMachine();
+        machine.OnIdleSegment(0, 1, "Computer V7", ["V7"], null);
+        machine.OnRecordingSegment(2, 4, true, "Das war nichts, abbrechen.");
+        Assert.Equal(ClosingWord.Cancel, machine.PendingClosingWord);
+        Assert.Equal(CodewordAction.None, machine.OnTick(4.9, false));
+        Assert.Equal(CodewordAction.None, machine.OnTick(5.5, true));
+        machine.OnRecordingSegment(5.2, 6, true, "doch nicht, weiter");
+        Assert.Equal(ClosingWord.None, machine.PendingClosingWord);
+        Assert.Equal(CodewordPhase.Recording, machine.Phase);
+    }
 }

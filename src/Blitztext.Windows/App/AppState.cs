@@ -144,6 +144,11 @@ public sealed partial class AppState : ObservableObject
     // MARK: - Settings
 
     public AppSettings Settings => _settings.App;
+
+    // NEIF-Anpassung: where dictations are kept (WAV + transcript), or null when the setting is off.
+    private string? KeepRecordingsDirectory() => Settings.KeepLastRecording
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Blitztext", "recordings")
+        : null;
     public TranscriptionSettings TranscriptionSettings => _settings.Transcription;
     public TextImprovementSettings TextImprovementSettings => _settings.TextImprovement;
     public DampfAblassenSettings DampfAblassenSettings => _settings.DampfAblassen;
@@ -353,9 +358,7 @@ public sealed partial class AppState : ObservableObject
         PasteHint = null;
 
         // NEIF-Anpassung
-        Transcription.KeepRecordingsDirectory = Settings.KeepLastRecording
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Blitztext", "recordings")
-            : null;
+        Transcription.KeepRecordingsDirectory = KeepRecordingsDirectory();
 
         var workflow = new DictationWorkflow(type, new DictationContext(
             SelectedModel.Id,

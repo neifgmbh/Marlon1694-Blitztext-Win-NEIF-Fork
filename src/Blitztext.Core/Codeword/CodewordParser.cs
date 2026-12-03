@@ -57,7 +57,7 @@ public static partial class CodewordParser
     private static readonly HashSet<string> SendWords = new(StringComparer.Ordinal) { "over", "ova", "ofer" };
 
     /// <summary>Words for the recognizer's vocabulary, so it writes them the way this parser reads them.</summary>
-    public static readonly IReadOnlyList<string> Vocabulary = ["Computer", "Over", "Abbrechen"];
+    public static readonly IReadOnlyList<string> Vocabulary = ["Computer", "Over", "Ab damit", "Abbrechen"];
 
     private static readonly HashSet<string> CancelWords = new(StringComparer.Ordinal) { "abbrechen", "abbruch", "cancel" };
 

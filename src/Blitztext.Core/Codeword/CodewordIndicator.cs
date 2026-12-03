@@ -63,7 +63,7 @@ public static class CodewordIndicator
         CodewordCancelReason.Aborted => CodewordIndicatorState.Hidden,
         CodewordCancelReason.Timeout => new(CodewordIndicatorKind.Cancelled, "Zeitlimit, verworfen", HideAfter: FlashTime),
         CodewordCancelReason.Empty => new(CodewordIndicatorKind.Cancelled, "Leer, nichts gesendet", HideAfter: FlashTime),
-        _ => new(CodewordIndicatorKind.Cancelled, "Verworfen", HideAfter: FlashTime),
+        _ => new(CodewordIndicatorKind.Cancelled, "Abgebrochen", HideAfter: FlashTime),
     };
 
     /// <summary>The follow-up window: <paramref name="remaining"/> of <paramref name="window"/> left.</summary>
