@@ -119,8 +119,10 @@ public sealed class AppSettings
     public int CancelGestureMilliseconds { get; set; } = DefaultCancelGestureMilliseconds;
     /// <summary>Enter follows a pasted dictation, but only in Claude Code in Windows Terminal.</summary>
     public bool AutoEnterInClaudeCode { get; set; } = true;
-    /// <summary>A recording ends running "claude-speak" processes, so speech output is not dictated along.</summary>
+    /// <summary>A recording pauses running "claude-speak" output, so speech output is not dictated along.</summary>
     public bool StopClaudeSpeakWhileRecording { get; set; } = true;
+    /// <summary>NEIF-Anpassung: keeps every dictation (WAV + transcript) in %LOCALAPPDATA%\Blitztext\recordings, as test data for speech models.</summary>
+    public bool KeepLastRecording { get; set; }
 
     // NEIF-Anpassung: prompt for the Whisper models on the graphics card.
     /// <summary>

@@ -27,11 +27,7 @@ public sealed record SpeechHints(IReadOnlyList<string> Terms, string Context = "
     /// </summary>
     public string WhisperPrompt()
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var terms = Terms
-            .Select(t => t.Trim())
-            .Where(t => t.Length > 0 && seen.Add(t))
-            .ToList();
+        var terms = DistinctTerms();
 
         var termsPart = "";
         if (terms.Count > 0)
@@ -52,6 +48,16 @@ public sealed record SpeechHints(IReadOnlyList<string> Terms, string Context = "
         if (context.Length > room) context = ShortenAtWord(context, room);
         if (context.Length == 0) return termsPart;
         return termsPart.Length == 0 ? context : context + " " + termsPart;
+    }
+
+    /// <summary>The terms trimmed, without empty ones and repeats, in the user's order.</summary>
+    public IReadOnlyList<string> DistinctTerms()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return Terms
+            .Select(t => t.Trim())
+            .Where(t => t.Length > 0 && seen.Add(t))
+            .ToList();
     }
 
     private static string ShortenAtWord(string text, int maxLength)

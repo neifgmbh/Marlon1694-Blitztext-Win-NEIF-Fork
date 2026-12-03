@@ -17,7 +17,11 @@ public sealed class ModelStore(string root)
 
     public string PathOf(LocalModelInfo model, string fileName) => Path.Combine(DirectoryFor(model), fileName);
 
-    public bool IsInstalled(LocalModelInfo model)
+    /// <summary>The model's own files and those of its companions are complete.</summary>
+    public bool IsInstalled(LocalModelInfo model) => HasOwnFiles(model) && model.Companions.All(IsInstalled);
+
+    /// <summary>NEIF-Anpassung: the model's own files are complete; its companions may be missing.</summary>
+    public bool HasOwnFiles(LocalModelInfo model)
     {
         foreach (var file in model.Files)
         {
@@ -55,6 +59,18 @@ public sealed class ModelInstaller(ModelStore store, HttpClient? httpClient = nu
     public async Task InstallAsync(LocalModelInfo model, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         if (store.IsInstalled(model))
+        {
+            progress?.Report(1);
+            return;
+        }
+
+        // NEIF-Anpassung: companions first, they are small; then the model itself unless only
+        // a companion was missing.
+        foreach (var companion in model.Companions)
+        {
+            await InstallAsync(companion, progress: null, cancellationToken);
+        }
+        if (store.HasOwnFiles(model))
         {
             progress?.Report(1);
             return;

@@ -1,0 +1,61 @@
+<Project>
+
+  <!--
+    NEIF-Anpassung: the native runtime of transcribe.cpp (MIT) for Qwen3-ASR. The official release
+    archive is downloaded once per clone, checked against its SHA-256 and unpacked below obj/.
+    Its DLLs go to runtimes/transcribe-cpp/win-x64 of every app that references Blitztext.Speech,
+    apart from Whisper.net's ggml (whose files are named ggml-*-whisper.dll anyway).
+    ggml-vulkan.dll needs only the graphics driver; without one, ggml keeps the CPU modules.
+    Source: https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.5.2
+    SHA-256 as published by GitHub for the release asset.
+  -->
+  <PropertyGroup>
+    <TranscribeCppVersion>0.5.2</TranscribeCppVersion>
+    <TranscribeCppArchiveName>transcribe-native-$(TranscribeCppVersion)-windows-x86_64-cpu-vulkan.tar.gz</TranscribeCppArchiveName>
+    <TranscribeCppUrl>https://github.com/handy-computer/transcribe.cpp/releases/download/v$(TranscribeCppVersion)/$(TranscribeCppArchiveName)</TranscribeCppUrl>
+    <TranscribeCppSha256>1a6e671b2cbf12020772583b14aad0ee0b23b8264cd5fec376fee1112eb028ae</TranscribeCppSha256>
+    <TranscribeCppCache>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)transcribe-cpp\$(TranscribeCppVersion)\</TranscribeCppCache>
+    <TranscribeCppUnpacked>$(TranscribeCppCache)transcribe-native-windows-x86_64-cpu-vulkan\</TranscribeCppUnpacked>
+    <TranscribeCppMarker>$(TranscribeCppCache)unpacked.ok</TranscribeCppMarker>
+  </PropertyGroup>
+
+  <Target Name="BlitztextFetchTranscribeCpp"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(OS)' == 'Windows_NT'">
+    <DownloadFile Condition="!Exists('$(TranscribeCppMarker)')"
+                  SourceUrl="$(TranscribeCppUrl)"
+                  DestinationFolder="$(TranscribeCppCache)"
+                  DestinationFileName="$(TranscribeCppArchiveName)"
+                  Retries="3" />
+    <GetFileHash Condition="!Exists('$(TranscribeCppMarker)')"
+                 Files="$(TranscribeCppCache)$(TranscribeCppArchiveName)"
+                 Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_TranscribeCppActualHash" />
+    </GetFileHash>
+    <Delete Condition="!Exists('$(TranscribeCppMarker)') And '$(_TranscribeCppActualHash.ToLowerInvariant())' != '$(TranscribeCppSha256)'"
+            Files="$(TranscribeCppCache)$(TranscribeCppArchiveName)" />
+    <Error Condition="!Exists('$(TranscribeCppMarker)') And '$(_TranscribeCppActualHash.ToLowerInvariant())' != '$(TranscribeCppSha256)'"
+           Text="transcribe.cpp: SHA-256 of $(TranscribeCppArchiveName) is $(_TranscribeCppActualHash), expected $(TranscribeCppSha256). The download was deleted." />
+    <!-- Windows' own bsdtar, not a tar from Git or MSYS that may come first on PATH. -->
+    <Exec Condition="!Exists('$(TranscribeCppMarker)')"
+          Command="&quot;$(SystemRoot)\System32\tar.exe&quot; -xzf &quot;$(TranscribeCppCache)$(TranscribeCppArchiveName)&quot; -C &quot;$(TranscribeCppCache.TrimEnd('\'))&quot;" />
+    <Error Condition="!Exists('$(TranscribeCppUnpacked)transcribe.dll')"
+           Text="transcribe.cpp: transcribe.dll missing after unpacking $(TranscribeCppArchiveName)." />
+    <Touch Condition="!Exists('$(TranscribeCppMarker)')" Files="$(TranscribeCppMarker)" AlwaysCreate="true" />
+    <Delete Files="$(TranscribeCppCache)$(TranscribeCppArchiveName)" />
+
+    <ItemGroup>
+      <_TranscribeCppLibrary Include="$(TranscribeCppUnpacked)*.dll" />
+      <_TranscribeCppLicense Include="$(TranscribeCppUnpacked)licenses\**\LICENSE" />
+      <Content Include="@(_TranscribeCppLibrary)"
+               Link="runtimes\transcribe-cpp\win-x64\%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="@(_TranscribeCppLicense)"
+               Link="runtimes\transcribe-cpp\win-x64\licenses\%(RecursiveDir)%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+</Project>

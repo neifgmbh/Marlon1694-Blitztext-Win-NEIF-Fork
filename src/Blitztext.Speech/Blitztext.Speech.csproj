@@ -28,4 +28,7 @@
     <InternalsVisibleTo Include="Blitztext.Core.Tests" />
   </ItemGroup>
 
+  <!-- NEIF-Anpassung: Qwen3-ASR through transcribe.cpp; downloads and checks its native runtime. -->
+  <Import Project="TranscribeCpp.targets" />
+
 </Project>

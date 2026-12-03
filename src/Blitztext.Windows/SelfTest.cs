@@ -58,7 +58,7 @@ public static class SelfTest
             if (installModels)
             {
                 // NEIF-Anpassung: the GPU models need a graphics card, which CI runners do not have.
-                foreach (var model in LocalModelCatalog.All.Where(m => m != LocalModelCatalog.WhisperTurbo && m.Engine != SpeechEngineKind.WhisperGpu))
+                foreach (var model in LocalModelCatalog.All.Where(m => m != LocalModelCatalog.WhisperTurbo && m.Engine is not (SpeechEngineKind.WhisperGpu or SpeechEngineKind.QwenAsrGpu)))
                 {
                     await Check($"install {model.Id}", true, () => InstallModel(state, model));
                 }

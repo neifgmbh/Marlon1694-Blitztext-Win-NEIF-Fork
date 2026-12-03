@@ -6,6 +6,10 @@ public enum SpeechEngineKind
     Whisper,
     // NEIF-Anpassung: Whisper on the graphics card (Vulkan), with the user's terms as prompt.
     WhisperGpu,
+    // NEIF-Anpassung: Qwen3-ASR through transcribe.cpp on the graphics card (Vulkan), with terms and context.
+    QwenAsrGpu,
+    // NEIF-Anpassung: Silero VAD, the speech check before recognition; not a model to dictate with.
+    SileroVad,
 }
 
 /// <summary>A file the model needs, with its size and SHA-256 when known.</summary>
@@ -37,6 +41,11 @@ public sealed record LocalModelInfo
     public required IReadOnlyList<ModelFile> Files { get; init; }
     /// <summary>Folder inside the archive that holds <see cref="Files"/>; null for a single file.</summary>
     public string? ArchiveFolder { get; init; }
+    /// <summary>
+    /// NEIF-Anpassung: further downloads this model needs, e.g. the speech check. They are
+    /// installed with it and the model only counts as installed once they are there too.
+    /// </summary>
+    public IReadOnlyList<LocalModelInfo> Companions { get; init; } = [];
 }
 
 public static class LocalModelCatalog
@@ -108,6 +117,26 @@ public static class LocalModelCatalog
     // stay as they are. Accuracy below: Turbo as the CPU entry (same model); Large v3 has no
     // FLEURS number here, set slightly above Turbo because it was better in that measurement.
 
+    /// <summary>
+    /// NEIF-Anpassung: Silero VAD (MIT) as ONNX from the sherpa-onnx releases. Checks a recording
+    /// for speech before recognition, so silence and noise never reach a model that would invent
+    /// text for them. Not offered for dictation, it comes with the models that list it in
+    /// <see cref="LocalModelInfo.Companions"/>.
+    /// </summary>
+    public static readonly LocalModelInfo SileroVad = new()
+    {
+        Id = "silero-vad",
+        DisplayName = "Silero VAD (Sprachprüfung)",
+        Engine = SpeechEngineKind.SileroVad,
+        Rating = new LocalModelRating(1, 0, "0,6 MB", "Erkennt, ob eine Aufnahme Sprache enthält."),
+        PageUrl = "https://github.com/snakers4/silero-vad",
+        Attribution = "Silero VAD (MIT), als ONNX-Datei von sherpa-onnx.",
+        DownloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+        DownloadSize = 643_854,
+        DownloadChecksum = "sha256:9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+        Files = [new ModelFile("silero_vad.onnx", 643_854, "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6")],
+    };
+
     /// <summary>NEIF-Anpassung: the Turbo model of <see cref="WhisperTurbo"/>, run on the graphics card.</summary>
     public static readonly LocalModelInfo WhisperTurboGpu = new()
     {
@@ -121,6 +150,7 @@ public static class LocalModelCatalog
         DownloadSize = 574_041_195,
         DownloadChecksum = "sha256:394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         Files = [new ModelFile("ggml-large-v3-turbo-q5_0.bin", 574_041_195)],
+        Companions = [SileroVad],
     };
 
     /// <summary>NEIF-Anpassung: OpenAI Whisper large-v3 (MIT), 5-bit quantized, on the graphics card.</summary>
@@ -136,9 +166,53 @@ public static class LocalModelCatalog
         DownloadSize = 1_081_140_203,
         DownloadChecksum = "sha256:d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
         Files = [new ModelFile("ggml-large-v3-q5_0.bin", 1_081_140_203)],
+        Companions = [SileroVad],
     };
 
-    public static readonly IReadOnlyList<LocalModelInfo> All = [Parakeet, WhisperSmall, WhisperTurbo, WhisperTurboGpu, WhisperLargeGpu];
+    // NEIF-Anpassung: Qwen3-ASR 1.7B, measured with the same German dictations as the Whisper
+    // entries above (RTX 3060, transcribe.cpp 0.5.2 with Vulkan, terms as vocabulary and the
+    // context as prompt): 0.5 % word errors and 98 % of the terms exact, against 1.0 % and 89 %
+    // for Large v3; 0.11 s for 3 s and 0.37 s for 10 s of audio, about 1.9 GB of graphics memory.
+    // Q5_K_M was as accurate as Q8_0 and is 0.7 GB smaller. On silence it writes out its terms and
+    // context, so it needs the speech check. Accuracy has no FLEURS number here, set above Large
+    // v3 because it was better in that measurement.
+
+    /// <summary>NEIF-Anpassung: Qwen3-ASR 1.7B (Apache-2.0), 5-bit quantized GGUF, through transcribe.cpp.</summary>
+    public static readonly LocalModelInfo QwenAsrGpu = new()
+    {
+        Id = "qwen3-asr-1.7b-gpu",
+        DisplayName = "Qwen3-ASR 1.7B (Grafikkarte)",
+        Engine = SpeechEngineKind.QwenAsrGpu,
+        Rating = new LocalModelRating(0.9, 0.8, "1,5 GB", "Grafikkarte mit Vulkan nötig. Kennt die Fachbegriffe aus den Eigennamen und den Kontext, 30 Sprachen."),
+        PageUrl = "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf",
+        Attribution = "Qwen3-ASR-1.7B von Alibaba Qwen, Apache-2.0, als GGUF (Q5_K_M) von handy-computer für transcribe.cpp.",
+        DownloadUrl = "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q5_K_M.gguf",
+        DownloadSize = 1_517_290_464,
+        DownloadChecksum = "sha256:034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
+        Files = [new ModelFile("Qwen3-ASR-1.7B-Q5_K_M.gguf", 1_517_290_464)],
+        Companions = [SileroVad],
+    };
+
+    /// <summary>
+    /// NEIF-Anpassung: the same model in 8 bit. On real dictations it was clearly better than Q5_K_M
+    /// (no broken sentences, "Claude Code" and "FBA" recognized) and not slower; ~0.7 GB more graphics memory.
+    /// </summary>
+    public static readonly LocalModelInfo QwenAsrGpuQ8 = new()
+    {
+        Id = "qwen3-asr-1.7b-q8-gpu",
+        DisplayName = "Qwen3-ASR 1.7B 8 Bit (Grafikkarte)",
+        Engine = SpeechEngineKind.QwenAsrGpu,
+        Rating = new LocalModelRating(0.95, 0.8, "2,2 GB", "Grafikkarte mit Vulkan nötig. Genauer als die 5-Bit-Fassung. Kennt die Fachbegriffe aus den Eigennamen und den Kontext, 30 Sprachen."),
+        PageUrl = "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf",
+        Attribution = "Qwen3-ASR-1.7B von Alibaba Qwen, Apache-2.0, als GGUF (Q8_0) von handy-computer für transcribe.cpp.",
+        DownloadUrl = "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf",
+        DownloadSize = 2_185_030_624,
+        DownloadChecksum = "sha256:9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
+        Files = [new ModelFile("Qwen3-ASR-1.7B-Q8_0.gguf", 2_185_030_624)],
+        Companions = [SileroVad],
+    };
+
+    public static readonly IReadOnlyList<LocalModelInfo> All = [Parakeet, WhisperSmall, WhisperTurbo, WhisperTurboGpu, WhisperLargeGpu, QwenAsrGpu, QwenAsrGpuQ8];
 
     public static string RecommendedModelId => Parakeet.Id;
 

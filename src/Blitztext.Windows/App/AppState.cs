@@ -349,6 +349,11 @@ public sealed partial class AppState : ObservableObject
         _activePasteTarget = source == WorkflowLaunchSource.HotkeyBackground ? TargetApp.CaptureForeground() : _lastPopoverPasteTarget;
         PasteHint = null;
 
+        // NEIF-Anpassung
+        Transcription.KeepRecordingsDirectory = Settings.KeepLastRecording
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Blitztext", "recordings")
+            : null;
+
         var workflow = new DictationWorkflow(type, new DictationContext(
             SelectedModel.Id,
             Microphone,
