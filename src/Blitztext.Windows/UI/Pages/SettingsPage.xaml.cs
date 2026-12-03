@@ -151,6 +151,9 @@ public partial class SettingsPage : UserControl
 
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _ = App.Updates.CheckAsync(userInitiated: true);
 
+    // NEIF-Anpassung: codeword mode.
+    private void OnEnrollVoice(object sender, RoutedEventArgs e) => _model.EnrollVoice();
+
     private async void OnInstallUpdate(object sender, RoutedEventArgs e)
     {
         if (await App.Updates.InstallAsync()) AppHost.Quit();

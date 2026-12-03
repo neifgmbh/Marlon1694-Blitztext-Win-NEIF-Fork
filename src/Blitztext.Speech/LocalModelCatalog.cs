@@ -10,6 +10,8 @@ public enum SpeechEngineKind
     QwenAsrGpu,
     // NEIF-Anpassung: Silero VAD, the speech check before recognition; not a model to dictate with.
     SileroVad,
+    // NEIF-Anpassung: speaker embeddings, the voice filter of the codeword mode; not a model to dictate with.
+    SpeakerEmbedding,
 }
 
 /// <summary>A file the model needs, with its size and SHA-256 when known.</summary>
@@ -209,6 +211,33 @@ public static class LocalModelCatalog
         DownloadSize = 2_185_030_624,
         DownloadChecksum = "sha256:9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
         Files = [new ModelFile("Qwen3-ASR-1.7B-Q8_0.gguf", 2_185_030_624)],
+        Companions = [SileroVad],
+    };
+
+    // NEIF-Anpassung: voice filter of the codeword mode. Candidates from the sherpa-onnx speaker
+    // models, measured with the user's dictations (19.5 s enrolled) against nine synthetic voices:
+    // ERes2Net (VoxCeleb) left the widest gap between the user (1 s pieces: 0.41 and more) and
+    // the other voices (at most 0.25), ahead of CAM++ (VoxCeleb; zh/en "advanced") and the
+    // WeSpeaker ResNet34, which put a synthetic voice at 0.67. About 0.1 s per 3 s on the CPU.
+    // 3D-Speaker models are Apache-2.0 (ModelScope), like sherpa-onnx itself.
+
+    /// <summary>
+    /// NEIF-Anpassung: ERes2Net speaker embeddings (3D-Speaker, Apache-2.0) as ONNX from the
+    /// sherpa-onnx releases. Tells the enrolled user's voice from others in the codeword mode;
+    /// not offered for dictation.
+    /// </summary>
+    public static readonly LocalModelInfo SpeakerEmbedding = new()
+    {
+        Id = "speaker-eres2net-voxceleb",
+        DisplayName = "ERes2Net (Stimmfilter)",
+        Engine = SpeechEngineKind.SpeakerEmbedding,
+        Rating = new LocalModelRating(1, 0, "26 MB", "Erkennt, ob du sprichst oder jemand anderes."),
+        PageUrl = "https://modelscope.cn/models/iic/speech_eres2net_sv_en_voxceleb_16k",
+        Attribution = "ERes2Net aus 3D-Speaker (Alibaba DAMO Academy), Apache-2.0, auf VoxCeleb trainiert, als ONNX-Datei von sherpa-onnx.",
+        DownloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+        DownloadSize = 26_485_264,
+        DownloadChecksum = "sha256:c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee",
+        Files = [new ModelFile("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx", 26_485_264, "c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee")],
         Companions = [SileroVad],
     };
 

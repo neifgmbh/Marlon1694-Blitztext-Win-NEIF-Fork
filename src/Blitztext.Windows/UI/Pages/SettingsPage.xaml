@@ -181,6 +181,31 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- NEIF-Anpassung: codeword mode. -->
+                    <TextBlock Text="Codewort für Claude Code" Style="{StaticResource Text.Section}" />
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <CheckBox Style="{StaticResource ToggleSwitch}" Content="Auf „Computer …“ hören"
+                                      IsChecked="{Binding CodewordModeEnabled, Mode=TwoWay}" IsEnabled="{Binding CanToggleCodeword}" />
+                            <TextBlock Style="{StaticResource Desc}" Text="Das Mikrofon bleibt offen, Blitztext lauscht lokal. „Computer Fau Sieben …“ startet ein Diktat für die laufende Claude-Code-Session V7 (kurzer hoher Ton), Pausen sind erlaubt. Ohne Namen („Computer, …“) geht alles an die in Claude Code aktivierte Ziel-Session (voice-target.json); ist keine aktiv, kommt ein tiefer, fallender Fehlerton. „Over“ als letztes Wort mit einer Sekunde Stille danach schickt es ab, „Abbrechen“ verwirft es. Nach 2 Minuten ohne Sprache wird verworfen. Nur deine eingelernte Stimme zählt; andere Stimmen bleiben draußen. Gespräch: Während Claude vorliest (claude-speak), unterbricht deine Stimme die Ausgabe und startet ein Diktat für diese Session; danach kannst du 30 Sekunden lang ohne Codewort antworten (codewordFollowUpSeconds, 0 = aus). Diktieren mit dem Kürzel hat Vorrang." />
+                            <TextBlock Text="{Binding CodewordStatus}" Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.AccentText}" Margin="0,0,0,10"
+                                       Visibility="{Binding CodewordStatus, Converter={StaticResource NotNullToVis}}" TextWrapping="Wrap" />
+
+                            <TextBlock Text="Deine Stimme" Style="{StaticResource FieldLabel}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <Button Style="{StaticResource Button.Outline}" Content="{Binding EnrollButtonText}" Click="OnEnrollVoice"
+                                        IsEnabled="{Binding CanEnrollVoice}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding VoiceStatusText}" Style="{StaticResource Text.Caption}" Margin="0,0,0,6" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,0,0,14" Text="Etwa 30 Sekunden normal sprechen, am besten etwas vorlesen. Die Stimme wird als Zahlenreihe (keine Aufnahme) unter %APPDATA%\Blitztext gespeichert." />
+
+                            <TextBlock Text="Stimmfilter" Style="{StaticResource FieldLabel}" />
+                            <ListBox Style="{StaticResource Segmented}" ItemsSource="{x:Static ui:SettingsViewModel.VoiceThresholdOptions}"
+                                     SelectedValue="{Binding CodewordVoiceThreshold, Mode=TwoWay}" />
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,14" Text="Locker erkennt dich auch bei Heiserkeit oder anderem Mikrofon, lässt aber eher ähnliche Stimmen durch; Streng umgekehrt. Genauer Wert in settings.json (codewordVoiceThreshold), die Ähnlichkeit jedes Abschnitts steht im Protokoll." />
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Text="Beim Anmelden" Style="{StaticResource Text.Section}" />
                     <Border Style="{StaticResource SectionCard}">
                         <StackPanel>

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Blitztext.Core.AI;
+using Blitztext.Core.Codeword;
 using Blitztext.Core.Text;
 using Blitztext.Core.Workflows;
 
@@ -135,6 +136,21 @@ public sealed class AppSettings
     /// detecting it (faster, but English speech then comes out German).
     /// </summary>
     public bool GpuWhisperUsesDictationLanguage { get; set; } = true;
+
+    // NEIF-Anpassung: codeword mode, see Blitztext.Core.Codeword.
+    /// <summary>
+    /// The microphone stays open and Blitztext listens locally for "Computer &lt;session&gt;";
+    /// the dictation up to "Over" goes to that Claude Code session. Needs an enrolled voice.
+    /// </summary>
+    public bool CodewordModeEnabled { get; set; }
+    /// <summary>Voice filter: similarity a speech segment needs to count as the user, see <see cref="VoiceMatch"/>.</summary>
+    public double CodewordVoiceThreshold { get; set; } = VoiceMatch.DefaultThreshold;
+    /// <summary>Path of claude-inject, which types the dictation into the session; empty for the usual place.</summary>
+    public string CodewordInjectToolPath { get; set; } = "";
+    /// <summary>Only logs the planned call of claude-inject instead of delivering, for trying the mode out.</summary>
+    public bool CodewordDryRun { get; set; }
+    /// <summary>After claude-speak finished or was interrupted, own speech records for its session without the codeword for this many seconds; 0 turns it off.</summary>
+    public int CodewordFollowUpSeconds { get; set; } = Conversation.DefaultFollowUpSeconds;
 
     public const int DefaultCancelGestureMilliseconds = 1000;
     public const int MinCancelGestureMilliseconds = 200;

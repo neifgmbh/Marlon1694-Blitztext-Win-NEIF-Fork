@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Animation;
+using Blitztext.Core.Codeword;
 using Blitztext.Core.Workflows;
 using Blitztext.Windows.App;
 using static Blitztext.Windows.Interop.NativeMethods;
@@ -24,6 +25,10 @@ public partial class RecordingPillWindow : Window
     // NEIF-Anpassung: cancel gesture. Running while the bar fills, flashing once it cancelled.
     private bool _cancelGestureRunning;
     private bool _cancelFlash;
+    // NEIF-Anpassung: codeword mode, see CodewordIndicator.
+    private CodewordIndicatorState _codeword = CodewordIndicatorState.Hidden;
+    private readonly System.Windows.Threading.DispatcherTimer _voiceTimer;
+    private CodewordVoiceTone _voiceTone = CodewordVoiceTone.Quiet;
 
     public RecordingPillWindow(AppState app)
     {
@@ -34,6 +39,10 @@ public partial class RecordingPillWindow : Window
         // NEIF-Anpassung
         app.CancelGestureStarted += OnCancelGestureStarted;
         app.CancelGestureEnded += OnCancelGestureEnded;
+        app.CodewordIndicated += OnCodeword;
+        CodewordBars.Level = () => _app.CodewordLevel;
+        _voiceTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _voiceTimer.Tick += (_, _) => UpdateVoiceTone();
         SourceInitialized += (_, _) => MakeNonActivating();
     }
 
@@ -85,6 +94,12 @@ public partial class RecordingPillWindow : Window
                 HideAfter(TimeSpan.FromMilliseconds(900));
                 break;
             default:
+                // NEIF-Anpassung: a codeword recording that runs meanwhile keeps the pill.
+                if (CodewordRecordingShown)
+                {
+                    ShowCodeword(_codeword);
+                    break;
+                }
                 HideAfter(TimeSpan.Zero);
                 break;
         }
@@ -95,6 +110,8 @@ public partial class RecordingPillWindow : Window
         RecordingView.Visibility = view == RecordingView ? Visibility.Visible : Visibility.Collapsed;
         ProcessingView.Visibility = view == ProcessingView ? Visibility.Visible : Visibility.Collapsed;
         DoneView.Visibility = view == DoneView ? Visibility.Visible : Visibility.Collapsed;
+        CodewordView.Visibility = view == CodewordView ? Visibility.Visible : Visibility.Collapsed;
+        if (view != CodewordView) _voiceTimer.Stop();
     }
 
     private async void ShowAfter(bool placing, int delay)
@@ -184,6 +201,102 @@ public partial class RecordingPillWindow : Window
         CancelFill.Fill = (System.Windows.Media.Brush)Resources["CancelDone"];
         CancelFill.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.55, TimeSpan.FromMilliseconds(110)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(2) });
         HideAfter(TimeSpan.FromMilliseconds(480));
+    }
+
+    // MARK: - Codeword mode
+
+    // NEIF-Anpassung: the codeword mode shows its target session, the bar that fills while the
+    // closing word waits for its silence, and a green (sent) or red (thrown away, error) flash –
+    // drawn like the cancel gesture. A dictation with the shortcut owns the pill while it runs.
+
+    private bool CodewordRecordingShown => _codeword.Kind is CodewordIndicatorKind.Recording or CodewordIndicatorKind.Closing or CodewordIndicatorKind.Listening;
+
+    private bool ShortcutOwnsPill => _status is TrayStatus.Recording or TrayStatus.Processing || _cancelGestureRunning || _cancelFlash;
+
+    private void OnCodeword(CodewordIndicatorState state)
+    {
+        var wasShown = _codeword.Kind != CodewordIndicatorKind.Hidden;
+        _codeword = state;
+        if (!_app.Settings.ShowsRecordingIndicator || ShortcutOwnsPill) return;
+        if (state.Kind == CodewordIndicatorKind.Hidden)
+        {
+            if (wasShown && CodewordView.Visibility == Visibility.Visible) HideAfter(TimeSpan.Zero);
+            return;
+        }
+        ShowCodeword(state);
+    }
+
+    private void ShowCodeword(CodewordIndicatorState state)
+    {
+        CodewordText.Text = state.Text;
+        CodewordGlyph.Text = state.Kind switch
+        {
+            CodewordIndicatorKind.Sent => "\uE73E",
+            CodewordIndicatorKind.Cancelled => "\uE711",
+            CodewordIndicatorKind.Error => "\uE7BA",
+            CodewordIndicatorKind.Listening => "\uE767",
+            _ => "\uE720",
+        };
+        ShowView(CodewordView);
+        // While recording, live bars instead of the symbol: they move as soon as speech is heard.
+        var live = state.Kind is CodewordIndicatorKind.Recording or CodewordIndicatorKind.Closing;
+        CodewordBars.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        CodewordGlyph.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        if (live) _voiceTimer.Start();
+        else _voiceTimer.Stop();
+        UpdateVoiceTone();
+        switch (state.Kind)
+        {
+            case CodewordIndicatorKind.Recording:
+                // Speech after the closing word: the bar goes back at once.
+                ResetCancelBar();
+                break;
+            case CodewordIndicatorKind.Closing:
+                CancelFill.BeginAnimation(OpacityProperty, null);
+                CancelFill.Opacity = 1;
+                CancelFill.Fill = (System.Windows.Media.Brush)Resources[state.CloseSends ? "CancelProgress" : "CancelDone"];
+                CancelLayer.Visibility = Visibility.Visible;
+                CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty,
+                    new DoubleAnimation(0, 1, state.Countdown ?? TimeSpan.Zero));
+                break;
+            case CodewordIndicatorKind.Listening:
+                // The follow-up window: the bar runs down the time left to answer without the codeword.
+                CancelFill.BeginAnimation(OpacityProperty, null);
+                CancelFill.Opacity = 1;
+                CancelFill.Fill = (System.Windows.Media.Brush)Resources["CancelProgress"];
+                CancelLayer.Visibility = Visibility.Visible;
+                CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty,
+                    new DoubleAnimation(state.CountdownStart, 0, state.Countdown ?? TimeSpan.Zero));
+                break;
+            default:
+                // Full bar, a colour flash, then gone.
+                CancelLayer.Visibility = Visibility.Visible;
+                CancelScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+                CancelScale.ScaleX = 1;
+                CancelFill.Fill = (System.Windows.Media.Brush)Resources[state.Kind == CodewordIndicatorKind.Sent ? "SentDone" : "CancelDone"];
+                CancelFill.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.55, TimeSpan.FromMilliseconds(110)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(2) });
+                break;
+        }
+        if (!IsVisible || _hiding) ShowAfter(placing: !IsVisible, delay: 0);
+        if (state.HideAfter is { } after)
+        {
+            _codeword = CodewordIndicatorState.Hidden;
+            HideAfter(after);
+        }
+    }
+
+    private void UpdateVoiceTone()
+    {
+        var tone = _app.CodewordVoiceTone;
+        if (tone == _voiceTone && CodewordBars.BarBrush is not null) return;
+        _voiceTone = tone;
+        CodewordBars.BarBrush = (System.Windows.Media.Brush)Resources[tone switch
+        {
+            CodewordVoiceTone.Speaking => "VoiceSpeaking",
+            CodewordVoiceTone.Own => "Lilac",
+            CodewordVoiceTone.Other => "VoiceOther",
+            _ => "VoiceQuiet",
+        }];
     }
 
     private void ResetCancelBar()

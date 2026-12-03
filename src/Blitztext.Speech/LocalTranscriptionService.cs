@@ -61,11 +61,13 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
         Action? onSlowPreparation = null,
         TimeSpan? slowAfter = null,
         CancellationToken cancellationToken = default,
-        SpeechHints? hints = null)
+        SpeechHints? hints = null,
+        bool keepRecording = true)
     {
         // NEIF-Anpassung: optional copy of the audio (written before anything can discard it) and of the result,
-        // as test data for comparing and adapting speech models on real dictations.
-        var keepPath = KeepRecordingsDirectory is { } dir
+        // as test data for comparing and adapting speech models on real dictations. The codeword mode's
+        // checks of single speech segments are not dictations and pass keepRecording: false.
+        var keepPath = keepRecording && KeepRecordingsDirectory is { } dir
             ? Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{modelId}.wav")
             : null;
         if (keepPath != null) SaveRecording(samples, keepPath);
@@ -258,7 +260,7 @@ public sealed class LocalTranscriptionService(ModelStore store) : IDisposable
                 // NEIF-Anpassung
                 SpeechEngineKind.WhisperGpu => new WhisperEngine(store.PathOf(model, model.Files[0].Name), useGpu: true, Log),
                 SpeechEngineKind.QwenAsrGpu => new QwenAsrEngine(store.PathOf(model, model.Files[0].Name), Log),
-                SpeechEngineKind.SileroVad => throw new LocalTranscriptionException($"{model.DisplayName} ist kein Diktiermodell."),
+                SpeechEngineKind.SileroVad or SpeechEngineKind.SpeakerEmbedding => throw new LocalTranscriptionException($"{model.DisplayName} ist kein Diktiermodell."),
                 _ => new WhisperEngine(store.PathOf(model, model.Files[0].Name)),
             };
         }

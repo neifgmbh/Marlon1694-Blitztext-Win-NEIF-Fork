@@ -346,6 +346,47 @@ public sealed class SettingsViewModel : PageModel
         set => App.UpdateSettings(s => s.App.StopClaudeSpeakWhileRecording = value);
     }
 
+    // NEIF-Anpassung: codeword mode.
+    public bool CodewordModeEnabled
+    {
+        get => App.Settings.CodewordModeEnabled;
+        set
+        {
+            // Without an enrolled voice the mode cannot be switched on; the switch is disabled then.
+            if (value && !App.HasVoiceProfile) return;
+            App.UpdateSettings(s => s.App.CodewordModeEnabled = value);
+        }
+    }
+
+    /// <summary>Switching on needs an enrolled voice; switching off always works.</summary>
+    public bool CanToggleCodeword => App.HasVoiceProfile || App.Settings.CodewordModeEnabled;
+
+    public string VoiceStatusText => App.VoiceEnrollmentStatus
+        ?? (App.HasVoiceProfile
+            ? "Stimme ist eingelernt."
+            : "Noch keine Stimme eingelernt: Der Codewort-Modus lässt sich erst danach einschalten.");
+
+    public string EnrollButtonText => App.HasVoiceProfile ? "Stimme neu einlernen" : "Stimme einlernen";
+
+    public bool CanEnrollVoice => !App.IsEnrollingVoice;
+
+    public string? CodewordStatus => App.CodewordStatus;
+
+    public static IReadOnlyList<Option> VoiceThresholdOptions { get; } =
+    [
+        new Option("Locker", 0.35),
+        new Option("Normal", Core.Codeword.VoiceMatch.DefaultThreshold),
+        new Option("Streng", 0.55),
+    ];
+
+    public double CodewordVoiceThreshold
+    {
+        get => App.Settings.CodewordVoiceThreshold;
+        set => App.UpdateSettings(s => s.App.CodewordVoiceThreshold = value);
+    }
+
+    public void EnrollVoice() => _ = App.EnrollVoiceAsync();
+
     public bool RestoreClipboardAfterPaste
     {
         get => App.Settings.RestoreClipboardAfterPaste;

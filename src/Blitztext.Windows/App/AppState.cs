@@ -137,6 +137,8 @@ public sealed partial class AppState : ObservableObject
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
         History.Changed += (_, _) => OnPropertyChanged(nameof(LastHistoryEntry));
         PrewarmLocalTranscriptionIfNeeded();
+        // NEIF-Anpassung
+        if (_settings.App.CodewordModeEnabled) _ = RestartCodewordAsync();
     }
 
     // MARK: - Settings
@@ -190,6 +192,7 @@ public sealed partial class AppState : ObservableObject
         {
             PrewarmLocalTranscriptionIfNeeded();
         }
+        OnCodewordSettingsChanged(before, after); // NEIF-Anpassung
         RaiseComputed();
     }
 
@@ -483,6 +486,7 @@ public sealed partial class AppState : ObservableObject
         Clipboard.SettleNow();
         _settingsStore.Flush();
         Hotkeys.Dispose();
+        StopCodewordOnShutdown(); // NEIF-Anpassung
         Microphone.Dispose();
         Transcription.Dispose();
     }
@@ -1097,10 +1101,13 @@ public sealed partial class AppState : ObservableObject
         {
             foreach (var provider in AIProviders.All) ApiKeys.Delete(provider);
             History.Clear();
+            StopCodewordOnShutdown(); // NEIF-Anpassung: frees the models before they are deleted
             Transcription.Unload();
             LaunchAtLoginService.SetEnabled(false);
             if (Directory.Exists(AppPaths.ModelsDirectory)) Directory.Delete(AppPaths.ModelsDirectory, recursive: true);
             if (File.Exists(AppPaths.SettingsFile)) File.Delete(AppPaths.SettingsFile);
+            // NEIF-Anpassung: the enrolled voice is personal data too.
+            if (File.Exists(VoiceProfilePath)) File.Delete(VoiceProfilePath);
             AiKeyRevision++;
             return null;
         }

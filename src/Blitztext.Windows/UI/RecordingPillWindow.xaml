@@ -20,6 +20,11 @@
         <!-- NEIF-Anpassung: cancel gesture -->
         <SolidColorBrush x:Key="CancelProgress" Color="#BB84DF" Opacity="0.4" />
         <SolidColorBrush x:Key="CancelDone" Color="#E5484D" Opacity="0.95" />
+        <!-- NEIF-Anpassung: codeword mode, delivered -->
+        <SolidColorBrush x:Key="SentDone" Color="#30A46C" Opacity="0.95" />
+        <SolidColorBrush x:Key="VoiceSpeaking" Color="#B9BCCB" />
+        <SolidColorBrush x:Key="VoiceOther" Color="#7C8199" />
+        <SolidColorBrush x:Key="VoiceQuiet" Color="#BB84DF" Opacity="0.45" />
     </Window.Resources>
     <!-- Night surface with lilac, the same in light and dark mode, so it reads on any window behind it. -->
     <Grid x:Name="Root" Width="148" Height="40" Cursor="Hand" MouseLeftButtonUp="OnClick">
@@ -64,6 +69,14 @@
             <TextBlock Text="Schreibt" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Light}" VerticalAlignment="Center" />
         </StackPanel>
 
+        <!-- NEIF-Anpassung: codeword mode – target session, closing bar, result -->
+        <StackPanel x:Name="CodewordView" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" Margin="10,0">
+            <!-- Live speech: height follows the level, colour tells speaking / own voice / other voice (grey, ignored). -->
+            <ui:VoiceBars x:Name="CodewordBars" Width="22" Height="18" BarCount="4" BarBrush="{StaticResource Lilac}" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" />
+            <TextBlock x:Name="CodewordGlyph" Style="{StaticResource Icon}" Text="&#xE720;" FontSize="13" Foreground="{StaticResource Lilac}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock x:Name="CodewordText" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Light}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" MaxWidth="104" />
+        </StackPanel>
         <!-- Done -->
         <StackPanel x:Name="DoneView" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="13" Foreground="{StaticResource Lilac}" Margin="0,0,8,0" />
